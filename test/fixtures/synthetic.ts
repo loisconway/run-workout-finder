@@ -7,6 +7,7 @@ import type {
   Runnability,
   SurfaceQuality,
   TrafficExposure,
+  WayKind,
 } from "@/core";
 import { pathLengthMeters } from "@/core";
 import { buildGraph } from "@/analysis/graph/build-graph";
@@ -36,6 +37,7 @@ export interface EdgeSpec {
   via?: LatLng[];
   oneway?: boolean;
   runnability?: Runnability;
+  wayKind?: WayKind;
   surface?: SurfaceQuality;
   traffic?: TrafficExposure;
   access?: PedestrianAccess;
@@ -69,6 +71,7 @@ export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
       lengthMeters: pathLengthMeters(geometry),
       oneway: e.oneway ?? false,
       runnability: e.runnability ?? "good",
+      wayKind: e.wayKind ?? "path",
       surface: e.surface ?? "unknown",
       traffic: e.traffic ?? "low",
       access: e.access ?? "unknown",
@@ -99,7 +102,12 @@ export function buildSyntheticGraph(spec: NetworkSpec) {
  * Node ids are `n{col}_{row}`. A full row is `(cols-1) * spacing` long; one
  * block loop is `4 * spacing`.
  */
-export function gridSpec(cols: number, rows: number, spacing: number): NetworkSpec {
+export function gridSpec(
+  cols: number,
+  rows: number,
+  spacing: number,
+  wayKind: WayKind = "path",
+): NetworkSpec {
   const nodes: Record<string, LatLng> = {};
   for (let c = 0; c < cols; c++) {
     for (let r = 0; r < rows; r++) {
@@ -109,8 +117,8 @@ export function gridSpec(cols: number, rows: number, spacing: number): NetworkSp
   const edges: EdgeSpec[] = [];
   for (let c = 0; c < cols; c++) {
     for (let r = 0; r < rows; r++) {
-      if (c + 1 < cols) edges.push({ from: `n${c}_${r}`, to: `n${c + 1}_${r}`, name: `row ${r}` });
-      if (r + 1 < rows) edges.push({ from: `n${c}_${r}`, to: `n${c}_${r + 1}`, name: `col ${c}` });
+      if (c + 1 < cols) edges.push({ from: `n${c}_${r}`, to: `n${c + 1}_${r}`, name: `row ${r}`, wayKind });
+      if (r + 1 < rows) edges.push({ from: `n${c}_${r}`, to: `n${c}_${r + 1}`, name: `col ${c}`, wayKind });
     }
   }
   return { nodes, edges };

@@ -3,6 +3,7 @@ import type {
   Runnability,
   SurfaceQuality,
   TrafficExposure,
+  WayKind,
 } from "@/core";
 
 /**
@@ -137,6 +138,48 @@ export function classifyRunnability(tags: OsmTags): Runnability {
   if (RUNNABLE_OK.has(highway)) return "ok";
   if (RUNNABLE_POOR.has(highway)) return "poor";
   return "poor";
+}
+
+const PATH_HIGHWAYS = new Set([
+  "footway",
+  "path",
+  "pedestrian",
+  "steps",
+  "bridleway",
+  "cycleway",
+  "track",
+  "corridor",
+]);
+const RESIDENTIAL_HIGHWAYS = new Set([
+  "residential",
+  "living_street",
+  "service",
+  "unclassified",
+]);
+const THROUGH_HIGHWAYS = new Set([
+  "tertiary",
+  "tertiary_link",
+  "secondary",
+  "secondary_link",
+  "primary",
+  "primary_link",
+  "road",
+]);
+
+/**
+ * Coarse physical class — does the runner treat this as a path, a residential
+ * street, or a road to be crossed? A mapped sidewalk counts as roadside, not a
+ * path. Untagged ways stay `unknown` (never assumed to be a road).
+ */
+export function classifyWayKind(tags: OsmTags): WayKind {
+  const hw = tags["highway"];
+  if (!hw) return "unknown";
+  if (PATH_HIGHWAYS.has(hw)) {
+    return tags["footway"] === "sidewalk" ? "residential" : "path";
+  }
+  if (RESIDENTIAL_HIGHWAYS.has(hw)) return "residential";
+  if (THROUGH_HIGHWAYS.has(hw)) return "through-road";
+  return "unknown";
 }
 
 export function classifyLit(tags: OsmTags): boolean | undefined {

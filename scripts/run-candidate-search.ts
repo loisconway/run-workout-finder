@@ -53,11 +53,18 @@ function buildRequirement(targetMeters: number): SegmentRequirement {
 
 function suitabilityNotes(c: RouteCandidate): string[] {
   const notes: string[] = [];
-  if (c.crossingCount > 0) notes.push(`${c.crossingCount} road crossing(s) per rep`);
+  if (c.trafficFree) notes.push("traffic-free — never meets a road");
+  if (c.roadCrossingCount > 0) {
+    notes.push(`crosses a road ${c.roadCrossingCount}× per rep — interruption risk`);
+  }
+  if (c.sideJunctionCount > 0) {
+    notes.push(`${c.sideJunctionCount} side turning(s) (one side only — probably runnable through)`);
+  }
   if (c.type === "straight" && c.turnCount === 0) notes.push("no turns — clean rep line");
   if (c.type === "straight" && c.turnCount > 1) notes.push(`${c.turnCount} turns — not truly straight`);
   if (c.type === "out_and_back") notes.push("one 180° turnaround");
-  if (c.junctionCount >= 4) notes.push(`${c.junctionCount} junctions — interruption risk`);
+  if (c.type === "loop" && c.turnCount >= 5) notes.push(`${c.turnCount} turns — wiggly loop`);
+  if (c.crossingCount > 0) notes.push(`${c.crossingCount} mapped pedestrian crossing(s)`);
   if (c.osm.traffic.includes("high")) notes.push("borders busy road");
   if (c.osm.runnability.includes("poor")) notes.push("some low-quality sections");
   if (c.osm.surfaces.length === 1 && c.osm.surfaces[0] === "unknown") {
@@ -87,6 +94,9 @@ function toGeoJSON(candidates: RouteCandidate[], anchor: LatLng) {
           distanceMeters: Math.round(c.distanceMeters),
           turnCount: c.turnCount,
           junctionCount: c.junctionCount,
+          roadCrossingCount: c.roadCrossingCount,
+          sideJunctionCount: c.sideJunctionCount,
+          trafficFree: c.trafficFree,
           crossingCount: c.crossingCount,
           repeatsSupported: c.repeatsSupported,
           distanceFromAnchorMeters: c.distanceFromAnchorMeters,
@@ -149,8 +159,8 @@ function viewerHtml(geojson: unknown, anchor: LatLng): string {
       var p = f.properties;
       if (p.role === 'anchor') { l.bindPopup('<b>Search anchor</b><br>' + p.label); return; }
       l.bindPopup(
-        '<b>#' + p.rank + ' · ' + p.routeType + '</b><br>' +
-        p.distanceMeters + ' m · ' + p.turnCount + ' turns · ' + p.junctionCount + ' junctions · ' + p.crossingCount + ' crossings<br>' +
+        '<b>#' + p.rank + ' · ' + p.routeType + (p.trafficFree ? ' · traffic-free' : '') + '</b><br>' +
+        p.distanceMeters + ' m · ' + p.roadCrossingCount + ' road-crossings · ' + p.sideJunctionCount + ' side-turnings · ' + p.turnCount + ' turns<br>' +
         (p.wayNames ? '<i>' + p.wayNames + '</i><br>' : '') +
         'surface: ' + (p.surfaces || 'n/a') + '<br>' +
         (p.notes ? '<br>' + p.notes : '')
@@ -213,8 +223,8 @@ function main(): void {
   console.log("");
 
   shown.forEach((c, i) => {
-    console.log(`#${i + 1}  ${c.type.toUpperCase().padEnd(13)} ${Math.round(c.distanceMeters)} m`);
-    console.log(`    turns ${c.turnCount} · junctions ${c.junctionCount} · crossings ${c.crossingCount} · repeats ${c.repeatsSupported} · ${c.distanceFromAnchorMeters} m from anchor`);
+    console.log(`#${i + 1}  ${c.type.toUpperCase().padEnd(13)} ${Math.round(c.distanceMeters)} m${c.trafficFree ? "  [traffic-free]" : ""}`);
+    console.log(`    road-crossings ${c.roadCrossingCount} · side-turnings ${c.sideJunctionCount} · turns ${c.turnCount} · junctions ${c.junctionCount} · ${c.distanceFromAnchorMeters} m from anchor`);
     if (c.osm.wayNames.length) console.log(`    ways: ${c.osm.wayNames.join(" · ")}`);
     console.log(`    surface: ${c.osm.surfaces.join(", ")} · traffic: ${c.osm.traffic.join(", ")}`);
     const notes = suitabilityNotes(c);

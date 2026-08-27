@@ -221,8 +221,20 @@ Decisions:
 - **`RouteCandidate.elevation` is optional.** Candidate search is geometry-only;
   an elevation pass enriches candidates before scoring.
 - Every candidate carries `startPoint` / `endPoint`, `sourceEdgeIds`, an `osm`
-  summary (distinct surface / traffic / runnability / way names), and
-  `turnCount` / `junctionCount` / `crossingCount`.
+  summary (distinct surface / traffic / runnability / way names), and geometric
+  quality signals.
+- **Interruption model** (`NetworkEdge.wayKind` = `path | residential |
+  through-road | unknown`, from OSM `highway`): at each interior node the search
+  looks at the *roads* branching off. Roads on both sides — or one running
+  straight through — mean the runner crosses traffic ⇒ `roadCrossingCount`
+  (a real interruption, capped for `straight` / `out_and_back`). A road on one
+  side only ⇒ `sideJunctionCount` (a turning they pass, softly penalised).
+  Path-to-path junctions (e.g. inside a park) are ignored. `trafficFree` marks
+  a route that never runs on or crosses a road; loop ranking strongly prefers
+  it and does **not** penalise its path junctions. `junctionCount` is retained
+  as a raw diagnostic only.
+- Loops are **clustered by centroid** so several ways round the same park
+  collapse to the simplest one.
 - **Legality filter holds**: edges are dropped at normalisation; candidate
   search additionally refuses `runnability === "disallowed"` / `access === "no"`.
 - The search is **bounded** — loop DFS has an explicit step budget — so a dense

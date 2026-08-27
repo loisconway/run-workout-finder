@@ -13,6 +13,8 @@ export interface OutAndBackSearchOptions {
   /** Heading change tolerated at a junction on the outbound leg. */
   maxJunctionTurnDeg?: number;
   maxEdgesPerWalk?: number;
+  /** Reject if the outbound leg crosses a road more than this many times. */
+  maxRoadCrossings?: number;
   /** Reps requested for the step — recorded as `repeatsSupported`. */
   repetitionsHint?: number;
 }
@@ -78,9 +80,12 @@ export function findOutAndBackCandidates(
         type: "out_and_back",
         graph,
         edgeIds: fullEdgeIds,
+        // Measure junctions/crossings on the outbound leg — one rep's worth.
+        junctionEdgeIds: out.edgeIds,
         anchor,
         repeatsSupported: Math.max(1, options.repetitionsHint ?? 1),
       });
+      if (candidate.roadCrossingCount > (options.maxRoadCrossings ?? 2)) continue;
       found.push(candidate);
     }
   }
@@ -92,8 +97,10 @@ export function findOutAndBackCandidates(
 function outAndBackRank(c: RouteCandidate): number {
   // The turnaround is one unavoidable ~180° turn; penalise turns beyond that.
   return (
-    -Math.max(0, c.turnCount - 1) * 0.5 -
-    c.junctionCount * 0.2 -
+    (c.trafficFree ? 1 : 0) -
+    c.roadCrossingCount * 1.5 -
+    c.sideJunctionCount * 0.2 -
+    Math.max(0, c.turnCount - 1) * 0.5 -
     c.crossingCount * 0.6 -
     c.distanceFromAnchorMeters * 0.001
   );

@@ -17,6 +17,7 @@ import {
   classifyRunnability,
   classifySurface,
   classifyTraffic,
+  classifyWayKind,
   isCrossing,
   isOneway,
   type OsmTags,
@@ -85,6 +86,7 @@ export function normaliseOverpass(
     // Skip ground we must never send a runner onto.
     if (runnability === "disallowed" || access === "no") continue;
 
+    const wayKind = classifyWayKind(tags);
     const surface = classifySurface(tags);
     const traffic = classifyTraffic(tags);
     const lit = classifyLit(tags);
@@ -129,6 +131,7 @@ export function normaliseOverpass(
         lengthMeters: pathLengthMeters(path),
         oneway,
         runnability,
+        wayKind,
         surface,
         traffic,
         access,

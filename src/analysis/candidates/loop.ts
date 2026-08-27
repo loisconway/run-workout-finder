@@ -7,8 +7,10 @@ import {
 import {
   approxEnclosedAreaSqM,
   buildCandidate,
+  centroid,
   dedupeCandidates,
   isRunnableEdge,
+  loopCompactness,
   stitchGeometry,
 } from "./shared";
 
@@ -28,6 +30,8 @@ export interface LoopSearchOptions {
    * (metres). A circle scores ~r/2; a sliver that doubles back scores ~0.
    */
   minAreaPerimeterRatio?: number;
+  /** Loops with centroids closer than this (and similar length) are merged. */
+  clusterMeters?: number;
   /** Reps requested for the step — recorded as `repeatsSupported` (laps). */
   repetitionsHint?: number;
 }
@@ -143,15 +147,38 @@ export function findLoopCandidates(
   }
 
   found.sort((a, b) => loopRank(a, options.targetMeters) - loopRank(b, options.targetMeters));
-  return dedupeCandidates(found);
+  return clusterLoops(dedupeCandidates(found), options.clusterMeters ?? 90);
+}
+
+/**
+ * Collapse loops that occupy the same patch of ground (centroids within
+ * `meters`, similar length) — several ways round the same park become one.
+ * Keeps the best-ranked (input is already sorted best-first).
+ */
+function clusterLoops(loops: RouteCandidate[], meters: number): RouteCandidate[] {
+  const kept: RouteCandidate[] = [];
+  for (const loop of loops) {
+    const c = centroid(loop.path);
+    const clash = kept.some((k) => {
+      const kc = centroid(k.path);
+      return (
+        haversineMeters(c, kc) < meters &&
+        Math.abs(k.distanceMeters - loop.distanceMeters) < meters
+      );
+    });
+    if (!clash) kept.push(loop);
+  }
+  return kept;
 }
 
 function loopRank(c: RouteCandidate, target: number): number {
-  // Lower is better: close to target, few crossings, not excessively twisty.
+  // Lower is better. A loop that never meets a road wins big; then prefer
+  // compact (round, simple) loops close to the target length.
   return (
-    Math.abs(c.distanceMeters - target) * 0.02 +
-    c.crossingCount * 3 +
-    c.turnCount * 0.3 +
-    c.junctionCount * 0.1
+    (c.trafficFree ? 0 : 4) +
+    c.roadCrossingCount * 3 +
+    (1 - loopCompactness(c.path)) * 2 +
+    Math.abs(c.distanceMeters - target) * 0.01 +
+    c.turnCount * 0.15
   );
 }

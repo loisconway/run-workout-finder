@@ -20,6 +20,8 @@ export interface StraightSearchOptions {
   minStraightness?: number;
   /** Reject if more than this many >45° turns along the segment. */
   maxSharpTurns?: number;
+  /** Reject if the runner would cross a road more than this many times per rep. */
+  maxRoadCrossings?: number;
   maxEdgesPerWalk?: number;
   /** Reps requested for the step — recorded as `repeatsSupported`. */
   repetitionsHint?: number;
@@ -39,6 +41,7 @@ export function findStraightCandidates(
   const maxJunctionTurnDeg = options.maxJunctionTurnDeg ?? 30;
   const minStraightness = options.minStraightness ?? 0.72;
   const maxSharpTurns = options.maxSharpTurns ?? 2;
+  const maxRoadCrossings = options.maxRoadCrossings ?? 2;
   const maxEdges = options.maxEdgesPerWalk ?? 30;
 
   const found: RouteCandidate[] = [];
@@ -76,6 +79,8 @@ export function findStraightCandidates(
         repeatsSupported: Math.max(1, options.repetitionsHint ?? 1),
       });
       if (candidate.turnCount > maxSharpTurns) continue;
+      // Reps broken up by repeated road crossings are not worth offering.
+      if (candidate.roadCrossingCount > maxRoadCrossings) continue;
 
       found.push(candidate);
     }
@@ -89,9 +94,11 @@ export function findStraightCandidates(
 function straightRank(c: RouteCandidate): number {
   const s = straightness(c.path);
   return (
-    s * 3 -
+    s * 3 +
+    (c.trafficFree ? 1 : 0) -
+    c.roadCrossingCount * 1.5 -
+    c.sideJunctionCount * 0.2 -
     c.turnCount * 0.5 -
-    c.junctionCount * 0.15 -
     c.crossingCount * 0.6 -
     (c.osm.runnability.includes("poor") ? 0.5 : 0)
   );

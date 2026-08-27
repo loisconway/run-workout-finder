@@ -9,11 +9,17 @@ import {
   type Runnability,
   type SurfaceQuality,
   type TrafficExposure,
+  type WayKind,
   haversineMeters,
   pathLengthMeters,
   toRadians,
 } from "@/core";
 import { countTurns } from "@/analysis/geometry/path";
+
+/** Residential streets and bigger — ways the runner has to cross. */
+export function isRoadKind(kind: WayKind): boolean {
+  return kind === "residential" || kind === "through-road";
+}
 
 /**
  * Building blocks shared by the straight / out-and-back / loop searches.
@@ -87,6 +93,92 @@ export function junctionCount(graph: RoutableGraph, nodeIds: string[]): number {
   return n;
 }
 
+/** Signed smallest angle from bearing `a` to bearing `b`, degrees in (-180, 180]. */
+function signedBearingDelta(a: number, b: number): number {
+  return ((b - a + 540) % 360) - 180;
+}
+
+export interface InterruptionMetrics {
+  roadCrossings: number;
+  sideJunctions: number;
+}
+
+/**
+ * Walk the interior nodes of a route and, at each, look at the roads that
+ * branch off. A road on *both* sides (or one running straight through) means
+ * the runner crosses traffic — a real interruption. A road on one side only is
+ * a turning they pass. Path-to-path junctions are ignored entirely.
+ *
+ * `cyclic` treats the chain as a closed loop (every node has a predecessor).
+ */
+export function interruptionMetrics(
+  graph: RoutableGraph,
+  edgeIds: string[],
+  cyclic: boolean,
+): InterruptionMetrics {
+  const edges = edgeIds
+    .map((id) => graph.edges.get(id))
+    .filter((e): e is GraphEdge => e !== undefined);
+  if (edges.length < 2) return { roadCrossings: 0, sideJunctions: 0 };
+
+  let roadCrossings = 0;
+  let sideJunctions = 0;
+
+  // Interior node k sits between edges[k-1] and edges[k]. A loop also has a
+  // node at k = 0 (between the last edge and the first).
+  const n = edges.length;
+  for (let k = cyclic ? 0 : 1; k <= n - 1; k++) {
+    const incoming = edges[(k - 1 + n) % n]!;
+    const outgoing = edges[k % n]!;
+    const node = graph.nodes.get(incoming.toNodeId);
+    if (!node) continue;
+
+    const heading = incoming.endBearing;
+    const skip = new Set<string>([outgoing.id]);
+    if (incoming.reverseId) skip.add(incoming.reverseId);
+
+    let left = false;
+    let right = false;
+    let through = false;
+    for (const bId of node.outEdgeIds) {
+      if (skip.has(bId)) continue;
+      const branch = graph.edges.get(bId);
+      if (!branch || !isRoadKind(branch.wayKind)) continue;
+      const rel = signedBearingDelta(heading, branch.startBearing);
+      const abs = Math.abs(rel);
+      if (abs >= 150) through = true;
+      else if (rel >= 20) right = true;
+      else if (rel <= -20) left = true;
+    }
+
+    if (through || (left && right)) roadCrossings++;
+    else if (left || right) sideJunctions++;
+  }
+
+  return { roadCrossings, sideJunctions };
+}
+
+/** Mean position of a polyline's vertices — cheap centroid for clustering. */
+export function centroid(path: Path): LatLng {
+  let lat = 0;
+  let lng = 0;
+  for (const p of path) {
+    lat += p.lat;
+    lng += p.lng;
+  }
+  return { lat: lat / path.length, lng: lng / path.length };
+}
+
+/**
+ * Polsby–Popper compactness of a closed path: `4π·area / perimeter²`.
+ * 1.0 is a circle; a thin sliver tends to 0. Used to prefer simple loops.
+ */
+export function loopCompactness(path: Path): number {
+  const perimeter = pathLengthMeters(path);
+  if (perimeter === 0) return 0;
+  return (4 * Math.PI * approxEnclosedAreaSqM(path)) / (perimeter * perimeter);
+}
+
 function distinct<T>(values: T[]): T[] {
   return [...new Set(values)];
 }
@@ -145,6 +237,12 @@ export interface BuildCandidateArgs {
   graph: RoutableGraph;
   /** Directed graph-edge ids, in traversal order. */
   edgeIds: string[];
+  /**
+   * Sub-chain to measure junctions/crossings on — one rep's worth. Defaults to
+   * `edgeIds`; `out_and_back` passes just the outbound leg so a crossing isn't
+   * counted twice.
+   */
+  junctionEdgeIds?: string[];
   anchor: LatLng;
   repeatsSupported: number;
 }
@@ -152,18 +250,29 @@ export interface BuildCandidateArgs {
 /** Assemble a `RouteCandidate` (with all derived metadata) from an edge chain. */
 export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
   const { graph, edgeIds, anchor, id, type, repeatsSupported } = args;
+  const junctionEdgeIds = args.junctionEdgeIds ?? edgeIds;
   const edges = edgeIds
+    .map((eid) => graph.edges.get(eid))
+    .filter((e): e is GraphEdge => e !== undefined);
+  const junctionEdges = junctionEdgeIds
     .map((eid) => graph.edges.get(eid))
     .filter((e): e is GraphEdge => e !== undefined);
 
   const path = stitchGeometry(graph, edgeIds);
-  const nodeIds = nodeChain(graph, edgeIds);
+  const nodeIds = nodeChain(graph, junctionEdgeIds);
   const distanceMeters = pathLengthMeters(path);
 
   const sourceEdgeIds: string[] = [];
   for (const e of edges) {
     if (!sourceEdgeIds.includes(e.sourceEdgeId)) sourceEdgeIds.push(e.sourceEdgeId);
   }
+
+  const { roadCrossings, sideJunctions } = interruptionMetrics(
+    graph,
+    junctionEdgeIds,
+    type === "loop",
+  );
+  const runsOnRoad = junctionEdges.some((e) => isRoadKind(e.wayKind));
 
   return {
     id,
@@ -177,8 +286,11 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     repeatsSupported,
     osm: osmSummary(edges),
     turnCount: countTurns(path, 45),
-    crossingCount: edges.filter((e) => e.isCrossing).length,
+    crossingCount: junctionEdges.filter((e) => e.isCrossing).length,
     junctionCount: junctionCount(graph, nodeIds),
+    roadCrossingCount: roadCrossings,
+    sideJunctionCount: sideJunctions,
+    trafficFree: !runsOnRoad && roadCrossings === 0,
     distanceFromAnchorMeters: Math.round(distanceToPath(anchor, path)),
   };
 }

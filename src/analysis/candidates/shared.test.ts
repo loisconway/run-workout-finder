@@ -1,12 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { buildSyntheticGraph, gridSpec, pt, straightSpec } from "@test/fixtures/synthetic";
+import {
+  buildSyntheticGraph,
+  gridSpec,
+  pt,
+  straightSpec,
+  type NetworkSpec,
+} from "@test/fixtures/synthetic";
 import {
   approxEnclosedAreaSqM,
   dedupeCandidates,
+  interruptionMetrics,
   seedsNearAnchor,
   stitchGeometry,
 } from "./shared";
 import { findStraightCandidates } from "./straight";
+
+function forwardChain(graph: ReturnType<typeof buildSyntheticGraph>, nodes: string[]): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i + 1 < nodes.length; i++) {
+    ids.push(
+      [...graph.edges.values()].find(
+        (e) => e.fromNodeId === nodes[i] && e.toNodeId === nodes[i + 1],
+      )!.id,
+    );
+  }
+  return ids;
+}
 
 describe("stitchGeometry", () => {
   it("joins directed edges into one polyline without duplicating shared vertices", () => {
@@ -39,6 +58,43 @@ describe("approxEnclosedAreaSqM", () => {
 
     const square = [pt(0, 0), pt(200, 0), pt(200, 200), pt(0, 200)];
     expect(approxEnclosedAreaSqM(square)).toBeGreaterThan(35_000);
+  });
+});
+
+describe("interruptionMetrics", () => {
+  // A footpath running W→E; residential roads meet it along the way.
+  const spec: NetworkSpec = {
+    nodes: {
+      p0: pt(0, 0),
+      p1: pt(200, 0),
+      p2: pt(400, 0),
+      p3: pt(600, 0),
+      north1: pt(200, 120),
+      north2: pt(400, 120),
+      south2: pt(400, -120),
+    },
+    edges: [
+      { from: "p0", to: "p1", wayKind: "path" },
+      { from: "p1", to: "p2", wayKind: "path" },
+      { from: "p2", to: "p3", wayKind: "path" },
+      { from: "p1", to: "north1", wayKind: "residential" }, // T from one side
+      { from: "p2", to: "north2", wayKind: "residential" }, // road crosses here…
+      { from: "p2", to: "south2", wayKind: "residential" }, // …on both sides
+    ],
+  };
+
+  it("counts a road on both sides of a node as a crossing", () => {
+    const graph = buildSyntheticGraph(spec);
+    const m = interruptionMetrics(graph, forwardChain(graph, ["p0", "p1", "p2", "p3"]), false);
+    expect(m.roadCrossings).toBe(1); // at p2
+    expect(m.sideJunctions).toBe(1); // at p1
+  });
+
+  it("ignores path-to-path junctions entirely", () => {
+    const graph = buildSyntheticGraph(gridSpec(6, 3, 150, "path"));
+    const m = interruptionMetrics(graph, forwardChain(graph, ["n0_1", "n1_1", "n2_1", "n3_1"]), false);
+    expect(m.roadCrossings).toBe(0);
+    expect(m.sideJunctions).toBe(0);
   });
 });
 

@@ -132,9 +132,16 @@ function orderByRequirement(
     const lengthErr = Math.abs(c.distanceMeters - requirement.targetLengthMeters);
     const lengthScore = Math.max(0, 1 - lengthErr / (requirement.toleranceMeters * 3));
     const typePenalty = (typeRank.get(c.type) ?? 9) * 0.08;
-    const cleanliness =
-      -c.crossingCount * 0.05 - c.turnCount * 0.01 - c.junctionCount * 0.01;
-    return lengthScore - typePenalty + cleanliness;
+    const interruption =
+      -c.roadCrossingCount * 0.25 -
+      c.sideJunctionCount * 0.03 -
+      c.crossingCount * 0.05 -
+      c.turnCount * 0.01;
+    const trafficFreeBonus = c.trafficFree ? 0.15 : 0;
+    // Mild pull toward the anchor: a great venue 1.5 km away still shows, but
+    // an equally good one next door outranks it.
+    const anchorPenalty = Math.min(0.3, c.distanceFromAnchorMeters / 4000);
+    return lengthScore - typePenalty + interruption + trafficFreeBonus - anchorPenalty;
   };
   return [...candidates].sort((a, b) => provisionalScore(b) - provisionalScore(a));
 }

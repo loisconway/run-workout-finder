@@ -4,6 +4,7 @@ import type {
   Runnability,
   SurfaceQuality,
   TrafficExposure,
+  WayKind,
 } from "./network";
 
 /**
@@ -45,6 +46,7 @@ export interface GraphEdge {
   reverseId?: string;
 
   runnability: Runnability;
+  wayKind: WayKind;
   surface: SurfaceQuality;
   traffic: TrafficExposure;
   access: PedestrianAccess;

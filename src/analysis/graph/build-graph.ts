@@ -41,6 +41,7 @@ export function buildGraph(network: RunNetwork): RoutableGraph {
       sourceEdgeId: e.id,
       lengthMeters: e.lengthMeters,
       runnability: e.runnability,
+      wayKind: e.wayKind,
       surface: e.surface,
       traffic: e.traffic,
       access: e.access,

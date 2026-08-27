@@ -6,6 +6,18 @@ import type { BBox, LatLng, Path } from "./geo";
  * the geo/ layer should ever see a raw OSM tag.
  */
 
+/**
+ * Coarse physical class of the underlying way, kept so candidate search can
+ * tell "a path meets another path" (benign, e.g. inside a park) from "a road
+ * crosses the running line" (an interruption). Derived from OSM `highway`.
+ * `unknown` is never treated as a road.
+ */
+export type WayKind =
+  | "path" // footway / path / pedestrian / cycleway / track — no through motor traffic
+  | "residential" // residential / living_street / service / unclassified / mapped sidewalk
+  | "through-road" // tertiary and above — a road you would have to cross
+  | "unknown";
+
 /** How suitable a way is for running, from what the data tells us. */
 export type Runnability =
   | "good" // dedicated path, quiet residential, park track
@@ -47,6 +59,7 @@ export interface NetworkEdge {
 
   // --- classification (already normalised from source tags) ---
   runnability: Runnability;
+  wayKind: WayKind;
   surface: SurfaceQuality;
   traffic: TrafficExposure;
   access: PedestrianAccess;

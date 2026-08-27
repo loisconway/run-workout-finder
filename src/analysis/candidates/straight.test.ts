@@ -62,6 +62,41 @@ describe("findStraightCandidates", () => {
     expect(found).toHaveLength(0);
   });
 
+  it("rejects a straight that crosses too many roads", () => {
+    // An 880 m footpath with residential roads cutting across it at 3 points.
+    const nodes: Record<string, ReturnType<typeof pt>> = {};
+    const edges: NetworkSpec["edges"] = [];
+    for (let i = 0; i <= 8; i++) nodes[`p${i}`] = pt(i * 110, 0);
+    for (let i = 0; i < 8; i++) edges.push({ from: `p${i}`, to: `p${i + 1}`, wayKind: "path" });
+    for (const i of [2, 4, 6]) {
+      nodes[`n${i}`] = pt(i * 110, 100);
+      nodes[`s${i}`] = pt(i * 110, -100);
+      edges.push({ from: `p${i}`, to: `n${i}`, wayKind: "residential" });
+      edges.push({ from: `p${i}`, to: `s${i}`, wayKind: "residential" });
+    }
+    const graph = buildSyntheticGraph({ nodes, edges });
+    const found = findStraightCandidates(graph, [...graph.nodes.keys()], pt(0, 0), opts);
+    expect(found).toHaveLength(0);
+  });
+
+  it("keeps a straight that crosses roads within the limit and flags them", () => {
+    const nodes: Record<string, ReturnType<typeof pt>> = {};
+    const edges: NetworkSpec["edges"] = [];
+    for (let i = 0; i <= 8; i++) nodes[`p${i}`] = pt(i * 110, 0);
+    for (let i = 0; i < 8; i++) edges.push({ from: `p${i}`, to: `p${i + 1}`, wayKind: "path" });
+    for (const i of [3, 5]) {
+      nodes[`n${i}`] = pt(i * 110, 100);
+      nodes[`s${i}`] = pt(i * 110, -100);
+      edges.push({ from: `p${i}`, to: `n${i}`, wayKind: "residential" });
+      edges.push({ from: `p${i}`, to: `s${i}`, wayKind: "residential" });
+    }
+    const graph = buildSyntheticGraph({ nodes, edges });
+    const found = findStraightCandidates(graph, [...graph.nodes.keys()], pt(0, 0), opts);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found[0]!.roadCrossingCount).toBe(2);
+    expect(found[0]!.trafficFree).toBe(false);
+  });
+
   it("returns nothing for an empty graph", () => {
     const graph = buildSyntheticGraph({ nodes: {}, edges: [] });
     expect(findStraightCandidates(graph, [], pt(0, 0), opts)).toHaveLength(0);

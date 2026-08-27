@@ -77,6 +77,29 @@ describe("findLoopCandidates", () => {
     ).toHaveLength(0);
   });
 
+  it("prefers a traffic-free loop over a road loop of the same size", () => {
+    // Left block: all paths. Right block (shares the middle edge): residential.
+    const spec: NetworkSpec = {
+      nodes: {
+        a: pt(0, 0), b: pt(200, 0), c: pt(200, 200), d: pt(0, 200),
+        e: pt(400, 0), f: pt(400, 200),
+      },
+      edges: [
+        { from: "a", to: "b", wayKind: "path" },
+        { from: "b", to: "c", wayKind: "path" },
+        { from: "c", to: "d", wayKind: "path" },
+        { from: "d", to: "a", wayKind: "path" },
+        { from: "b", to: "e", wayKind: "residential" },
+        { from: "e", to: "f", wayKind: "residential" },
+        { from: "f", to: "c", wayKind: "residential" },
+      ],
+    };
+    const graph = buildSyntheticGraph(spec);
+    const found = findLoopCandidates(graph, ["a", "b", "c", "d", "e", "f"], pt(0, 0), opts);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found[0]!.trafficFree).toBe(true);
+  });
+
   it("returns nothing for an empty graph", () => {
     const graph = buildSyntheticGraph({ nodes: {}, edges: [] });
     expect(findLoopCandidates(graph, [], pt(0, 0), opts)).toHaveLength(0);

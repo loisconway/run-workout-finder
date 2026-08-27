@@ -77,10 +77,27 @@ export interface RouteCandidate {
   // --- geometric quality signals (inputs to scoring) ---
   /** Number of turns sharper than ~45° along one repetition. */
   turnCount: number;
-  /** Number of road crossings along one repetition. */
+  /** Explicitly-mapped pedestrian crossing ways used (from OSM `footway=crossing`). */
   crossingCount: number;
-  /** Number of graph junctions passed through (decision points). */
+  /** Every graph junction passed through — raw decision-point count. */
   junctionCount: number;
+  /**
+   * Junctions where a road actually cuts across the running line — a crossroads,
+   * or a road continuing straight through. The runner has to cross traffic.
+   * This is the interruption signal that matters for reps.
+   */
+  roadCrossingCount: number;
+  /**
+   * Junctions where a road joins from one side only — a turning the runner
+   * passes rather than crosses. Lower interruption risk; still some uncertainty
+   * (which side of the road the runner is on).
+   */
+  sideJunctionCount: number;
+  /**
+   * True when the route never runs on a road and never crosses one — e.g. a
+   * loop that stays inside a park. Path-to-path junctions do not disqualify it.
+   */
+  trafficFree: boolean;
 
   /** Where this candidate sits relative to the search anchor, metres. */
   distanceFromAnchorMeters: number;

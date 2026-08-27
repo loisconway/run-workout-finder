@@ -29,6 +29,9 @@ function candidate(distanceMeters: number): RouteCandidate {
     turnCount: 0,
     crossingCount: 0,
     junctionCount: 0,
+    roadCrossingCount: 0,
+    sideJunctionCount: 0,
+    trafficFree: true,
     distanceFromAnchorMeters: 0,
   };
 }
