@@ -37,23 +37,28 @@ export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
     key: "length_fit",
     title: "Length fit",
     description:
-      "How close the candidate's repeatable unit is to a distance that " +
-      "produces the interval cleanly. NOT simply |distance − target|: an " +
-      "800 m and a 400 m loop both score full for an 800 m rep. Derived from " +
-      "repetitionFit — distance to the nearest clean composition, in metres.",
-    inputs: ["repetitionFit.lapsPerRep", "repetitionFit.partialLapMeters", "requirement.targetLengthMeters"],
+      "How close the best execution strategy's covered distance is to the " +
+      "target. NOT simply |routeDistance − target|: an 800 m loop run once and " +
+      "a 400 m loop run twice both cover 800 m with zero deviation. Uses the " +
+      "chosen strategy's deviationMeters + partialMeters.",
+    inputs: [
+      "execution.best.deviationMeters",
+      "execution.best.partialMeters",
+      "requirement.targetLengthMeters",
+    ],
     direction: "higher-is-better",
   },
   {
     key: "repetition_fit",
-    title: "Repetition cleanliness",
+    title: "Execution cleanliness",
     description:
-      "Whether the runner can hit the rep distance without an awkward partial " +
-      "lap. 1 lap and 2–3 clean laps score high; 1.33 laps scores low; a loop " +
-      "longer than the target (partial lap only) scores lowest. Separate from " +
-      "length_fit so the engine can weight 'simple whole number of laps' " +
+      "Whether there is a clean way to run the rep here. `direct` and " +
+      "`clean-multi-lap` (2–3 whole laps) score high; `slight-partial` lower; " +
+      "`awkward-partial` (e.g. 1.33 laps) low; `too-long` (must stop part-way " +
+      "round a loop) lowest. Also considers how many unit repeats the strategy " +
+      "needs. Separate from length_fit so 'simple composition' is weighted " +
       "independently of raw distance error.",
-    inputs: ["repetitionFit.quality", "repetitionFit.lapRemainder", "repetitionFit.nearestWholeLaps"],
+    inputs: ["execution.best.quality", "execution.best.kind", "execution.best.unitRepeats"],
     direction: "higher-is-better",
   },
   {
@@ -94,22 +99,37 @@ export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
     title: "Route simplicity",
     description:
       "A simple route beats a convoluted one. Combines turn density, sharp " +
-      "turns, junction count and geometry irregularity (compactness for " +
-      "loops, straightness for open routes). This dimension exists so that " +
-      "'100% inside a park' can NOT rescue a highly convoluted loop — " +
-      "green_context and route_simplicity are weighted separately.",
-    inputs: ["complexity.turnsPer100m", "complexity.sharpTurns", "complexity.junctions", "complexity.irregularity"],
+      "turns, mean turn severity, junction count, geometry irregularity, and " +
+      "how bunched the features are (tightestFeatureSpacingMeters — a route " +
+      "with everything crammed into 100 m is worse than the same count spread " +
+      "evenly). Exists so '100% inside a park' can NOT rescue a convoluted " +
+      "loop — green_context and route_simplicity are weighted separately.",
+    inputs: [
+      "complexity.turnsPer100m",
+      "complexity.sharpTurns",
+      "complexity.meanTurnSeverityDeg",
+      "complexity.tightestFeatureSpacingMeters",
+      "complexity.irregularity",
+    ],
     direction: "higher-is-better",
   },
   {
     key: "interruptions",
     title: "Interruptions",
     description:
-      "How often a rep is broken up: inferred road crossings (a road cutting " +
-      "the running line) weigh heavily; one-sided side junctions weigh " +
-      "lightly; mapped pedestrian crossings count. Distinct from " +
-      "route_simplicity, which is about shape rather than stopping.",
-    inputs: ["roadCrossingCount", "sideJunctionCount", "crossingCount"],
+      "How the rep flows. Primary signal: longestUninterruptedMeters — the " +
+      "longest stretch with no road/mapped crossing. '800 m with 2 junctions " +
+      "near the end' (longest ~650 m) beats '800 m with a crossing every " +
+      "150 m' (longest ~150 m) even at the same crossing count. Inferred road " +
+      "crossings weigh heavily; one-sided side junctions lightly. Distinct " +
+      "from route_simplicity (shape, not stopping).",
+    inputs: [
+      "interruption.longestUninterruptedMeters",
+      "interruption.longestUninterruptedFraction",
+      "roadCrossingCount",
+      "sideJunctionCount",
+      "crossingCount",
+    ],
     direction: "higher-is-better",
   },
   {

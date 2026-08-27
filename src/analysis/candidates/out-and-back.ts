@@ -10,7 +10,7 @@ import { walkDirectional } from "./walk";
 export interface OutAndBackSearchOptions {
   /** TOTAL there-and-back lengths to look for. */
   probes: DistanceProbe[];
-  /** Interval distance one rep should cover — passed to `repetitionFit`. */
+  /** Interval distance one rep should cover — passed to `execution`. */
   targetPerRepMeters: number;
   /** Heading change tolerated at a junction on the outbound leg. */
   maxJunctionTurnDeg?: number;
@@ -99,7 +99,7 @@ export function findOutAndBackCandidates(
   return dedupeCandidates(found);
 }
 
-const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+const FIT_PENALTY: Record<RouteCandidate["execution"]["best"]["quality"], number> = {
   exact: 0,
   "clean-multi-lap": 0.6,
   "slight-partial": 1.4,
@@ -110,8 +110,8 @@ const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = 
 /** Ordering for the per-type cap only — NOT a scoring model. */
 function outAndBackRank(c: RouteCandidate): number {
   return (
-    FIT_PENALTY[c.repetitionFit.quality] +
-    Math.max(0, c.repetitionFit.nearestWholeLaps - 1) * 0.5 +
+    FIT_PENALTY[c.execution.best.quality] +
+    Math.max(0, c.execution.best.unitRepeats - 1) * 0.5 +
     c.complexity.score * 3 +
     c.roadCrossingCount * 1.5 +
     c.sideJunctionCount * 0.15 +

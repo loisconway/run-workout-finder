@@ -235,15 +235,23 @@ Decisions:
   as a raw diagnostic only.
 - Loops are **clustered by centroid** so several ways round the same park
   collapse to the simplest one.
-- **Generation is permissive, ranking is separate.** The finder no longer
-  restricts to ±tolerance: it probes ~target, ½-target and ⅓-target lengths and
-  loops from ~0.3× to 1.3× target. Each candidate carries a **`repetitionFit`**
-  (how its unit composes into one rep — laps, whole-lap distance, partial-lap
-  leftover, quality band `exact | clean-multi-lap | slight-partial |
-  awkward-partial | too-long`) and a **`complexity`** analysis (turns, sharp
-  turns, junctions, inferred crossings, turn density, geometry irregularity,
-  provisional composite). The internal shortlist ordering is a plausibility
-  sort only — no green / flatness weighting.
+- **Generation is permissive, ranking is separate.** The finder probes ~½, ~¾,
+  ~1× and ~1¼× target unit lengths (≈ 400 / 600 / 800 / 1000 m for an 800 m
+  rep); none is required to exist. The internal shortlist ordering is a
+  plausibility sort only — no green / flatness weighting.
+- **`WorkoutExecution`** on every candidate — the concrete ways to run ONE rep
+  here (`ExecutionStrategy[]`, best-first): `direct` (run it once), `multi_lap`
+  (N whole laps), `out_and_back` (out to a turnaround and back), `partial_lap`
+  (part of a too-long loop). Each carries `unitRepeats`, `coveredMeters`,
+  `deviationMeters`, `partialMeters`, and a quality band (`exact |
+  clean-multi-lap | slight-partial | awkward-partial | too-long`).
+- **`InterruptionProfile`** — `longestUninterruptedMeters` (longest stretch of
+  a rep with no road / mapped crossing), plus `interruptionCount`, mean, and
+  the fraction. Approximate; the point is that "2 junctions near the end" and
+  "a junction every 150 m" are not treated as equivalent.
+- **`RouteComplexity`** keeps the raw counts and adds `meanTurnSeverityDeg` and
+  `tightestFeatureSpacingMeters` (features bunched together are worse than the
+  same count spread out) plus the provisional composite.
 - **Green space is contextual, not a bias.** `GreenSpace` gains `access`
   (`public | restricted | unknown`); `restricted` spaces are dropped and the
   paths inside them removed at normalisation. `greenSpaceDesirability(kind)`

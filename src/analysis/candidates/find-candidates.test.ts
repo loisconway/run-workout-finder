@@ -39,27 +39,27 @@ describe("findCandidates — synthetic", () => {
     for (const c of candidates) {
       // Generation is a broad band, not ±tolerance.
       expect(c.distanceMeters).toBeGreaterThanOrEqual(200);
-      expect(c.distanceMeters).toBeLessThanOrEqual(800 * 1.35);
+      expect(c.distanceMeters).toBeLessThanOrEqual(800 * 1.45);
       expect(c.path.length).toBeGreaterThanOrEqual(2);
       expect(c.sourceEdgeIds.length).toBeGreaterThan(0);
-      expect(c.repetitionFit.targetPerRepMeters).toBe(800);
+      expect(c.execution.targetPerRepMeters).toBe(800);
+      expect(c.execution.strategies.length).toBeGreaterThanOrEqual(1);
+      expect(c.interruption.longestUninterruptedMeters).toBeGreaterThan(0);
     }
   });
 
-  it("includes both a ~target unit and a ~half-target unit (2 laps)", () => {
-    // 200 m grid: a block loop = 800 m (1 lap); a half-block path run isn't
-    // possible, but a 400 m loop is (2 laps). At least one clean multi-lap.
+  it("includes both a direct 1-unit execution and a multi-lap one", () => {
     const graph = buildSyntheticGraph(gridSpec(10, 10, 200));
     const { candidates } = findCandidatesDetailed({
       graph,
       requirement,
       anchor: pt(900, 900),
     });
-    const qualities = new Set(candidates.map((c) => c.repetitionFit.quality));
-    expect(qualities.has("exact")).toBe(true);
+    expect(candidates.some((c) => c.execution.best.kind === "direct")).toBe(true);
     expect(
       candidates.some(
-        (c) => c.repetitionFit.quality === "clean-multi-lap" && c.repetitionFit.nearestWholeLaps >= 2,
+        (c) =>
+          c.execution.best.kind === "multi_lap" && c.execution.best.unitRepeats >= 2,
       ),
     ).toBe(true);
   });
@@ -136,12 +136,18 @@ describe("findCandidates — real neighbourhood fixture", () => {
     }
   });
 
-  it("compares rep structures: exact, clean multi-lap and partial all present", () => {
-    const qualities = new Set(run.candidates.map((c) => c.repetitionFit.quality));
+  it("compares execution strategies: direct and multi-unit both present", () => {
+    const qualities = new Set(run.candidates.map((c) => c.execution.best.quality));
     expect(qualities.has("exact")).toBe(true);
-    // With ½- and ⅓-target probes there should be a clean multi-lap option.
+    // The ½- and ¾-target probes should yield a multi-unit execution.
     expect(
-      run.candidates.some((c) => c.repetitionFit.nearestWholeLaps >= 2),
+      run.candidates.some((c) => c.execution.best.unitRepeats >= 2),
+    ).toBe(true);
+    // Every candidate has an interruption profile.
+    expect(
+      run.candidates.every(
+        (c) => c.interruption.longestUninterruptedMeters <= Math.round(c.distanceMeters) + 1,
+      ),
     ).toBe(true);
   });
 

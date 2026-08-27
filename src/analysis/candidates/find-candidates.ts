@@ -18,8 +18,8 @@ import { findLoopCandidates } from "./loop";
  * band around the interval distance. It returns "approximately target",
  * "shorter repeatable" (½, ⅓ target) and "slightly longer" candidates and
  * lets the recommendation engine decide which are useful. Every candidate
- * carries a `repetitionFit` (how its unit composes into one rep) and a
- * `complexity` analysis.
+ * carries an `execution` analysis (the ways one rep could be run here), a
+ * `complexity` analysis, and an `interruption` profile.
  *
  * Pure: no I/O, no framework, no AI. Elevation is attached downstream.
  */
@@ -46,17 +46,18 @@ const PER_TYPE_KEEP: Record<RouteType, number> = {
 };
 
 /**
- * The lengths candidate generation looks for, derived from the interval target.
- * A generous spread so the recommendation engine can compare rep structures.
+ * The unit lengths candidate generation looks for, derived from the interval
+ * target: ~½, ~¾, ~1× and ~1¼× target (≈ 400 / 600 / 800 / 1000 for an 800 m
+ * rep) where the geography has them. A generous spread so the recommendation
+ * engine can compare rep structures — none of these is required to exist.
  */
 export function distanceProbes(targetMeters: number): DistanceProbe[] {
   return (
     [
-      // Wide band around the target catches "approximately target" and
-      // "slightly longer" in one pass.
-      { targetMeters: targetMeters, toleranceMeters: targetMeters * 0.16 },
-      { targetMeters: targetMeters / 2, toleranceMeters: targetMeters * 0.1 },
-      { targetMeters: targetMeters / 3, toleranceMeters: targetMeters * 0.08 },
+      { targetMeters: targetMeters * 0.5, toleranceMeters: targetMeters * 0.09 },
+      { targetMeters: targetMeters * 0.75, toleranceMeters: targetMeters * 0.1 },
+      { targetMeters: targetMeters * 1.0, toleranceMeters: targetMeters * 0.12 },
+      { targetMeters: targetMeters * 1.25, toleranceMeters: targetMeters * 0.12 },
     ] as DistanceProbe[]
   ).filter((p) => p.targetMeters >= 220);
 }
@@ -104,8 +105,8 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
     common,
   );
   const loops = findLoopCandidates(graph, seedNodeIds, anchor, {
-    minMeters: Math.max(220, target * 0.28),
-    maxMeters: target * 1.3,
+    minMeters: Math.max(220, target * 0.42),
+    maxMeters: target * 1.4,
     targetPerRepMeters: target,
     repetitionsHint: requirement.repetitions,
   });
@@ -124,8 +125,9 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
   const multiLap = orderForShortlist(
     [...straight, ...outAndBack, ...loops].filter(
       (c) =>
-        c.repetitionFit.nearestWholeLaps >= 2 &&
-        c.repetitionFit.cleanRepetition &&
+        c.execution.best.unitRepeats >= 2 &&
+        (c.execution.best.quality === "exact" ||
+          c.execution.best.quality === "clean-multi-lap") &&
         !primary.includes(c),
     ),
     requirement,
@@ -165,17 +167,25 @@ function orderForShortlist(
   const typeRank = new Map<RouteType, number>(
     requirement.acceptableTypes.map((t, i) => [t, i]),
   );
-  const fitPenalty: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+  const fitPenalty: Record<RouteCandidate["execution"]["best"]["quality"], number> = {
     exact: 0,
     "clean-multi-lap": 0.6,
     "slight-partial": 1.2,
     "awkward-partial": 2.2,
     "too-long": 3,
   };
+  // One continuous effort is the simplest way to run a rep; a mid-rep
+  // turnaround or lap boundary is a real disruption. Provisional.
+  const kindPenalty: Record<RouteCandidate["execution"]["best"]["kind"], number> = {
+    direct: 0,
+    multi_lap: 0.35,
+    out_and_back: 0.5,
+    partial_lap: 0.7,
+  };
   const key = (c: RouteCandidate): number =>
-    fitPenalty[c.repetitionFit.quality] +
-    // Fewer laps per rep is simpler to execute — a 1-lap 800 beats a 3-lap 260.
-    Math.max(0, c.repetitionFit.nearestWholeLaps - 1) * 0.5 +
+    fitPenalty[c.execution.best.quality] +
+    kindPenalty[c.execution.best.kind] +
+    Math.max(0, c.execution.best.unitRepeats - 1) * 0.3 +
     c.complexity.score * 2 +
     c.roadCrossingCount * 1 +
     (typeRank.get(c.type) ?? 9) * 0.3 +

@@ -9,6 +9,7 @@ import {
 import { ringAreaSqM } from "@/core";
 import { straightOpts } from "@test/fixtures/candidates";
 import {
+  computeInterruption,
   dedupeCandidates,
   interruptionMetrics,
   seedsNearAnchor,
@@ -96,6 +97,44 @@ describe("interruptionMetrics", () => {
     const m = interruptionMetrics(graph, forwardChain(graph, ["n0_1", "n1_1", "n2_1", "n3_1"]), false);
     expect(m.roadCrossings).toBe(0);
     expect(m.sideJunctions).toBe(0);
+  });
+});
+
+describe("computeInterruption", () => {
+  // 800 m footpath p0..p8 (100 m edges). Roads cross at chosen points.
+  function pathWithRoadsAt(crossAt: number[]): ReturnType<typeof buildSyntheticGraph> {
+    const nodes: Record<string, ReturnType<typeof pt>> = {};
+    const edges: NetworkSpec["edges"] = [];
+    for (let i = 0; i <= 8; i++) nodes[`p${i}`] = pt(i * 100, 0);
+    for (let i = 0; i < 8; i++) edges.push({ from: `p${i}`, to: `p${i + 1}`, wayKind: "path" });
+    for (const i of crossAt) {
+      nodes[`n${i}`] = pt(i * 100, 90);
+      nodes[`s${i}`] = pt(i * 100, -90);
+      edges.push({ from: `p${i}`, to: `n${i}`, wayKind: "residential" });
+      edges.push({ from: `p${i}`, to: `s${i}`, wayKind: "residential" });
+    }
+    return buildSyntheticGraph({ nodes, edges });
+  }
+  const chain = (g: ReturnType<typeof buildSyntheticGraph>) =>
+    forwardChain(g, ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]);
+
+  it("distinguishes '2 crossings near the end' from 'a crossing every 100 m'", () => {
+    const nearEnd = computeInterruption(pathWithRoadsAt([6, 7]), chain(pathWithRoadsAt([6, 7])), false);
+    const frequent = computeInterruption(
+      pathWithRoadsAt([2, 3, 4, 5, 6]),
+      chain(pathWithRoadsAt([2, 3, 4, 5, 6])),
+      false,
+    );
+    expect(nearEnd.longestUninterruptedMeters).toBeGreaterThan(550);
+    expect(frequent.longestUninterruptedMeters).toBeLessThan(300);
+    expect(frequent.interruptionCount).toBeGreaterThan(nearEnd.interruptionCount);
+  });
+
+  it("a clean footpath is one uninterrupted stretch", () => {
+    const g = pathWithRoadsAt([]);
+    const p = computeInterruption(g, chain(g), false);
+    expect(p.interruptionCount).toBe(0);
+    expect(p.longestUninterruptedFraction).toBe(1);
   });
 });
 

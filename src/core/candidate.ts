@@ -1,5 +1,10 @@
 import type { LatLng, Path } from "./geo";
-import type { ElevationProfile, RepetitionFit, RouteComplexity } from "./analysis";
+import type {
+  ElevationProfile,
+  InterruptionProfile,
+  RouteComplexity,
+  WorkoutExecution,
+} from "./analysis";
 import type {
   Runnability,
   SurfaceQuality,
@@ -81,11 +86,14 @@ export interface RouteCandidate {
    */
   greenSpace?: RouteGreenSpace;
 
-  /** How this candidate's repeatable unit composes into one interval rep. */
-  repetitionFit: RepetitionFit;
+  /** How the requested repetition could be physically executed on this candidate. */
+  execution: WorkoutExecution;
 
   /** Geometric "how complicated" analysis (raw components + provisional score). */
   complexity: RouteComplexity;
+
+  /** Longest stretch of one rep with no meaningful interruption (approximate). */
+  interruption: InterruptionProfile;
 
   // --- geometric quality signals (inputs to scoring) ---
   /** Number of turns sharper than ~45° along one repetition. */

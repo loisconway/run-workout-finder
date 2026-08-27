@@ -98,10 +98,16 @@ const FIELDS = [
   "rank",
   "type",
   "distanceMeters",
-  "distanceFromAnchorMeters",
-  "greenSpaceKind",
-  "greenSpaceDesirability",
-  "greenSpaceCoverage",
+  "executionStrategy",
+  "unitRepeats",
+  "unitsPerRep",
+  "partialMeters",
+  "deviationMeters",
+  "repetitionQuality",
+  "longestUninterruptedMeters",
+  "longestUninterruptedFraction",
+  "interruptionCount",
+  "meanUninterruptedMeters",
   "gradeAvgPercent",
   "gradeBand",
   "gradeUncertaintyPercent",
@@ -110,29 +116,51 @@ const FIELDS = [
   "elevationQuality",
   "turns",
   "sharpTurns",
+  "meanTurnSeverityDeg",
   "junctions",
   "roadCrossings",
   "sideJunctions",
   "mappedCrossings",
-  "trafficFree",
-  "lapsPer1Rep",
-  "nearestWholeLaps",
-  "partialLapMeters",
-  "repetitionQuality",
-  "complexityScore",
+  "tightestFeatureSpacingMeters",
   "irregularity",
+  "complexityScore",
+  "greenSpaceKind",
+  "greenSpaceDesirability",
+  "greenSpaceCoverage",
+  "trafficFree",
+  "distanceFromAnchorMeters",
+  "dataConfidence",
 ] as const;
+
+/** Rough "how much rests on present vs missing data" for the diagnostic. */
+function dataConfidence(r: Row): string {
+  const c = r.c;
+  const unknownSurface =
+    c.osm.surfaces.length > 0 && c.osm.surfaces.every((s) => s === "unknown");
+  const unknownTraffic =
+    c.osm.traffic.length > 0 && c.osm.traffic.every((t) => t === "unknown");
+  const misses =
+    (unknownSurface ? 1 : 0) + (unknownTraffic ? 1 : 0) + (r.elevQuality !== "modelled" ? 1 : 0);
+  return misses >= 2 ? "low" : misses === 1 ? "medium" : "high";
+}
 
 function rowValues(r: Row, rank: number): Record<(typeof FIELDS)[number], string | number> {
   const { c } = r;
+  const s = c.execution.best;
   return {
     rank,
     type: c.type,
     distanceMeters: Math.round(c.distanceMeters),
-    distanceFromAnchorMeters: c.distanceFromAnchorMeters,
-    greenSpaceKind: c.greenSpace?.kind ?? "",
-    greenSpaceDesirability: c.greenSpace ? greenSpaceDesirability(c.greenSpace.kind) : "",
-    greenSpaceCoverage: c.greenSpace ? c.greenSpace.coverage : 0,
+    executionStrategy: s.kind,
+    unitRepeats: s.unitRepeats,
+    unitsPerRep: c.execution.unitsPerRep,
+    partialMeters: s.partialMeters,
+    deviationMeters: s.deviationMeters,
+    repetitionQuality: s.quality,
+    longestUninterruptedMeters: c.interruption.longestUninterruptedMeters,
+    longestUninterruptedFraction: c.interruption.longestUninterruptedFraction,
+    interruptionCount: c.interruption.interruptionCount,
+    meanUninterruptedMeters: c.interruption.meanUninterruptedMeters,
     gradeAvgPercent: r.grade,
     gradeBand: r.gradeBand,
     gradeUncertaintyPercent: r.gradeUncertainty,
@@ -141,17 +169,20 @@ function rowValues(r: Row, rank: number): Record<(typeof FIELDS)[number], string
     elevationQuality: r.elevQuality,
     turns: c.complexity.turns,
     sharpTurns: c.complexity.sharpTurns,
+    meanTurnSeverityDeg: c.complexity.meanTurnSeverityDeg,
     junctions: c.complexity.junctions,
     roadCrossings: c.roadCrossingCount,
     sideJunctions: c.sideJunctionCount,
     mappedCrossings: c.crossingCount,
-    trafficFree: c.trafficFree ? "yes" : "no",
-    lapsPer1Rep: c.repetitionFit.lapsPerRep,
-    nearestWholeLaps: c.repetitionFit.nearestWholeLaps,
-    partialLapMeters: c.repetitionFit.partialLapMeters,
-    repetitionQuality: c.repetitionFit.quality,
-    complexityScore: c.complexity.score,
+    tightestFeatureSpacingMeters: c.complexity.tightestFeatureSpacingMeters,
     irregularity: c.complexity.irregularity,
+    complexityScore: c.complexity.score,
+    greenSpaceKind: c.greenSpace?.kind ?? "",
+    greenSpaceDesirability: c.greenSpace ? greenSpaceDesirability(c.greenSpace.kind) : "",
+    greenSpaceCoverage: c.greenSpace ? c.greenSpace.coverage : 0,
+    trafficFree: c.trafficFree ? "yes" : "no",
+    distanceFromAnchorMeters: c.distanceFromAnchorMeters,
+    dataConfidence: dataConfidence(r),
   };
 }
 
@@ -244,17 +275,16 @@ function viewerHtml(geojson: unknown, anchor: LatLng): string {
       var p=f.properties;
       if(p.role==='greenspace'){if(p.name)l.bindPopup('<b>'+p.name+'</b><br>'+p.kind+' · access '+p.access);return}
       if(p.role==='anchor'){l.bindPopup('<b>Search anchor</b><br>'+p.label);return}
-      l.bindPopup('<b>#'+p.rank+' · '+p.type+'</b><table>'+
-        row('distance',p.distanceMeters+' m')+
-        row('laps / rep',p.lapsPer1Rep+'  ('+p.repetitionQuality+')')+
-        row('grade',p.gradeAvgPercent+'% ± '+p.gradeUncertaintyPercent+' ('+p.gradeBand+'), net '+p.netGradePercent+'%')+
-        row('gain',p.elevationGainMeters+' m ('+p.elevationQuality+')')+
-        row('turns',p.turns+' ('+p.sharpTurns+' sharp)')+
-        row('junctions',p.junctions)+
-        row('road crossings',p.roadCrossings+' + '+p.sideJunctions+' side')+
+      l.bindPopup('<b>#'+p.rank+' · '+p.type+' · '+p.distanceMeters+' m</b><table>'+
+        row('execution',p.executionStrategy+' ×'+p.unitRepeats+'  ('+p.repetitionQuality+', dev '+p.deviationMeters+' m, partial '+p.partialMeters+' m)')+
+        row('uninterrupted',p.longestUninterruptedMeters+' m ('+Math.round(p.longestUninterruptedFraction*100)+'% of rep) · '+p.interruptionCount+' breaks')+
+        row('grade',p.gradeAvgPercent+'% ± '+p.gradeUncertaintyPercent+' ('+p.gradeBand+'), net '+p.netGradePercent+'%, gain '+p.elevationGainMeters+' m ('+p.elevationQuality+')')+
+        row('turns',p.turns+' ('+p.sharpTurns+' sharp, mean '+p.meanTurnSeverityDeg+'°)')+
+        row('junctions',p.junctions+' · road-cross '+p.roadCrossings+' +'+p.sideJunctions+' side')+
+        row('tightest gap',p.tightestFeatureSpacingMeters+' m')+
         row('complexity',p.complexityScore+' (irreg '+p.irregularity+')')+
-        row('green space',(p.greenSpaceKind||'—')+' '+(p.greenSpaceCoverage?Math.round(p.greenSpaceCoverage*100)+'%':''))+
-        row('from anchor',p.distanceFromAnchorMeters+' m')+
+        row('green space',(p.greenSpaceKind||'—')+' '+(p.greenSpaceCoverage?Math.round(p.greenSpaceCoverage*100)+'% '+p.greenSpaceDesirability:''))+
+        row('from anchor',p.distanceFromAnchorMeters+' m · data '+p.dataConfidence)+
       '</table>');
     }
   }).addTo(map);
@@ -312,20 +342,26 @@ function main(): void {
 
   rows.forEach((r, i) => {
     const c = r.c;
+    const s = c.execution.best;
+    const it = c.interruption;
     console.log(
-      `#${String(i + 1).padStart(2)}  ${c.type.toUpperCase().padEnd(12)} ${String(Math.round(c.distanceMeters)).padStart(4)} m   ` +
-        `${c.repetitionFit.lapsPerRep}× lap → ${c.repetitionFit.quality}`,
+      `#${String(i + 1).padStart(2)}  ${c.type.toUpperCase().padEnd(12)} ${String(Math.round(c.distanceMeters)).padStart(4)} m   ${c.execution.unitsPerRep}×unit`,
     );
     console.log(
-      `      green: ${greenLabel(c)}`,
+      `      execution: ${s.summary}  [${s.quality}, deviation ${s.deviationMeters} m, partial ${s.partialMeters} m]`,
+    );
+    console.log(
+      `      uninterrupted: ${it.longestUninterruptedMeters} m longest (${Math.round(it.longestUninterruptedFraction * 100)}% of rep) · ${it.interruptionCount} breaks · mean ${it.meanUninterruptedMeters} m`,
     );
     console.log(
       `      elevation: ${r.gradeBand} (avg |grade| ${r.grade}% ± ${r.gradeUncertainty}, net ${r.netGradePercent >= 0 ? "+" : ""}${r.netGradePercent}%, gain ${r.gainMeters} m, ${r.elevQuality})`,
     );
     console.log(
-      `      complexity ${c.complexity.score}  ·  turns ${c.complexity.turns} (${c.complexity.sharpTurns} sharp) · junctions ${c.complexity.junctions} · road-crossings ${c.roadCrossingCount} (+${c.sideJunctionCount} side) · irregularity ${c.complexity.irregularity}`,
+      `      complexity ${c.complexity.score}  ·  turns ${c.complexity.turns} (${c.complexity.sharpTurns} sharp, mean ${c.complexity.meanTurnSeverityDeg}°) · junctions ${c.complexity.junctions} · road-cross ${c.roadCrossingCount} (+${c.sideJunctionCount} side) · tightest gap ${c.complexity.tightestFeatureSpacingMeters} m · irreg ${c.complexity.irregularity}`,
     );
-    console.log(`      ${c.distanceFromAnchorMeters} m from anchor${c.trafficFree ? "  · traffic-free" : ""}${c.osm.wayNames.length ? "  · " + c.osm.wayNames.join(" / ") : ""}`);
+    console.log(
+      `      green: ${greenLabel(c)}  ·  ${c.distanceFromAnchorMeters} m from anchor · data ${dataConfidence(r)}${c.trafficFree ? " · traffic-free" : ""}${c.osm.wayNames.length ? " · " + c.osm.wayNames.join(" / ") : ""}`,
+    );
     console.log("");
   });
 

@@ -21,7 +21,7 @@ export interface LoopSearchOptions {
   /** Generate loops with a circuit anywhere in this range, metres. */
   minMeters: number;
   maxMeters: number;
-  /** Interval distance one rep should cover — passed through to `repetitionFit`. */
+  /** Interval distance one rep should cover — passed through to `execution`. */
   targetPerRepMeters: number;
   /** Max directed edges in a loop (keeps cycles simple). */
   maxEdges?: number;
@@ -227,7 +227,7 @@ function clusterLoops(loops: RouteCandidate[], meters: number): RouteCandidate[]
   return kept;
 }
 
-const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+const FIT_PENALTY: Record<RouteCandidate["execution"]["best"]["quality"], number> = {
   exact: 0,
   "clean-multi-lap": 0.4,
   "slight-partial": 1.2,
@@ -242,7 +242,7 @@ const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = 
  */
 function loopRank(c: RouteCandidate): number {
   return (
-    FIT_PENALTY[c.repetitionFit.quality] +
+    FIT_PENALTY[c.execution.best.quality] +
     c.complexity.score * 3 +
     c.roadCrossingCount * 1.5 +
     (c.trafficFree ? 0 : 0.5) +

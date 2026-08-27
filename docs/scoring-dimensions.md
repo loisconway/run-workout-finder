@@ -45,10 +45,58 @@ a 600 m loop (1.33 laps) does not.
 - **`data_confidence` as its own axis** — missing data should lower confidence,
   not directly lower the score, per the "unknown stays unknown" principle.
 
+## Which metrics are genuinely useful vs redundant
+
+From the 49-candidate NW London diagnostic (800 m rep). Correlations are
+sample-specific — a flatter, denser or more suburban area would differ — but the
+structure is informative.
+
+**Genuinely distinct signals (keep as scoring inputs):**
+
+| Signal | Why it stands alone |
+|---|---|
+| `execution.best` (kind + quality + deviation) | Not derivable from route distance. `direct 800` vs `2 laps of 400` vs `out-and-back` are different runs on different ground. |
+| `interruption.longestUninterruptedMeters` | Corr **0.39** with complexity, **−0.12** with interruptionCount. This is the metric the counts miss — 2 crossings bunched at the start ≠ 2 spread out. The single most valuable addition this phase. |
+| `elevation.gradient` (avg + band + uncertainty) | Corr 0.30 with complexity — steepness and twistiness are independent, as expected. |
+| `greenSpace` (coverage + kind) | Independent; bounded so it can't dominate. |
+| `distanceFromAnchorMeters` | Independent. |
+| `dataConfidence` | Meta-signal; independent. |
+| `meanTurnSeverityDeg` | Corr **0.30** with turn count — 3 gentle bends ≠ 3 hairpins. Modest but real extra information. |
+
+**Redundant in practice (demote to display-only, or fold into a composite):**
+
+| Signal | Redundant with | Corr |
+|---|---|---|
+| `turns`, `sharpTurns` | `complexity.score`, `junctions`, `irregularity` | 0.74–0.92 |
+| `junctions` ↔ `irregularity` ↔ `turns` | each other (one twistiness factor) | 0.79–0.89 |
+| `meanUninterruptedMeters` | `longestUninterruptedMeters` | 0.89 |
+| `interruptionCount` | `roadCrossingCount` (+ mapped) | 0.79 |
+| `sideJunctionCount` | weak everywhere; partly `complexity` | 0.75 w/ complexity, low elsewhere |
+| `tightestFeatureSpacingMeters` | `junctions` (−0.67) — keeps *some* independent info; revisit |
+
+**Overlap between the 10 dimensions:**
+
+- `length_fit` ⟷ `repetition_fit` — both about distance composition. Keep
+  separate: `length_fit` is "how close to the target", `repetition_fit` is
+  "how clean the *way* you'd run it" (kind + whole units). Their weights will
+  correlate.
+- `traffic_exposure` ⟷ `interruptions` — both penalise roads. `interruptions`
+  is about *stopping mid-rep*; `traffic_exposure` is about *running alongside*
+  traffic the whole time. Distinct enough to keep.
+- `route_simplicity` — its internal components are highly correlated, but the
+  *composite* is a legitimate single axis. Feed the composite, not the parts.
+
+**Provisional recommendation for the scorer's inputs:** `execution` (2 axes),
+`longestUninterrupted` + `roadCrossings` (interruptions), `gradient` (flatness),
+`route_simplicity` composite, `greenSpace`, `anchor distance`, `traffic`,
+`surface`, `dataConfidence` — 10 axes, but expect `length_fit`/`repetition_fit`
+and `traffic`/`interruptions` weights to move together.
+
 ## Not yet decided
 
-- Weight values, and whether they vary by workout kind (interval vs tempo vs
-  long run) — likely a small set of named weight profiles.
+- Weight values, and whether they vary by workout kind — likely a small set of
+  named weight profiles.
 - Whether `flatness` and `traffic_exposure` are hard filters at some threshold
   or always soft.
-- How `repetition_fit` treats "shuttle" straights (unit < ½ target).
+- Whether longer units deserve a *bonus* for interval workouts (the recovery
+  jog can absorb an overshoot) — noted, not modelled.

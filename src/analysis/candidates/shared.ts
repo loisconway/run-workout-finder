@@ -4,6 +4,7 @@ import {
   type LatLng,
   type Path,
   type RoutableGraph,
+  type InterruptionProfile,
   type RouteCandidate,
   type RouteType,
   type Runnability,
@@ -15,9 +16,9 @@ import {
   pathLengthMeters,
   ringAreaSqM,
 } from "@/core";
-import { countTurns, straightness } from "@/analysis/geometry/path";
+import { countTurns, straightness, turnPoints } from "@/analysis/geometry/path";
 import { computeComplexity } from "./complexity";
-import { computeRepetitionFit } from "./repetition-fit";
+import { computeExecution } from "./execution";
 
 /** Residential streets and bigger — ways the runner has to cross. */
 export function isRoadKind(kind: WayKind): boolean {
@@ -106,6 +107,36 @@ export interface InterruptionMetrics {
   sideJunctions: number;
 }
 
+/** How a road interacts with the running line at one interior node. */
+function junctionRoadInteraction(
+  graph: RoutableGraph,
+  incoming: GraphEdge,
+  outgoing: GraphEdge,
+): "crossing" | "side" | "none" {
+  const node = graph.nodes.get(incoming.toNodeId);
+  if (!node) return "none";
+  const heading = incoming.endBearing;
+  const skip = new Set<string>([outgoing.id]);
+  if (incoming.reverseId) skip.add(incoming.reverseId);
+
+  let left = false;
+  let right = false;
+  let through = false;
+  for (const bId of node.outEdgeIds) {
+    if (skip.has(bId)) continue;
+    const branch = graph.edges.get(bId);
+    if (!branch || !isRoadKind(branch.wayKind)) continue;
+    const rel = signedBearingDelta(heading, branch.startBearing);
+    const abs = Math.abs(rel);
+    if (abs >= 150) through = true;
+    else if (rel >= 20) right = true;
+    else if (rel <= -20) left = true;
+  }
+  if (through || (left && right)) return "crossing";
+  if (left || right) return "side";
+  return "none";
+}
+
 /**
  * Walk the interior nodes of a route and, at each, look at the roads that
  * branch off. A road on *both* sides (or one running straight through) means
@@ -126,39 +157,87 @@ export function interruptionMetrics(
 
   let roadCrossings = 0;
   let sideJunctions = 0;
-
-  // Interior node k sits between edges[k-1] and edges[k]. A loop also has a
-  // node at k = 0 (between the last edge and the first).
   const n = edges.length;
   for (let k = cyclic ? 0 : 1; k <= n - 1; k++) {
-    const incoming = edges[(k - 1 + n) % n]!;
-    const outgoing = edges[k % n]!;
-    const node = graph.nodes.get(incoming.toNodeId);
-    if (!node) continue;
+    const interaction = junctionRoadInteraction(
+      graph,
+      edges[(k - 1 + n) % n]!,
+      edges[k % n]!,
+    );
+    if (interaction === "crossing") roadCrossings++;
+    else if (interaction === "side") sideJunctions++;
+  }
+  return { roadCrossings, sideJunctions };
+}
 
-    const heading = incoming.endBearing;
-    const skip = new Set<string>([outgoing.id]);
-    if (incoming.reverseId) skip.add(incoming.reverseId);
-
-    let left = false;
-    let right = false;
-    let through = false;
-    for (const bId of node.outEdgeIds) {
-      if (skip.has(bId)) continue;
-      const branch = graph.edges.get(bId);
-      if (!branch || !isRoadKind(branch.wayKind)) continue;
-      const rel = signedBearingDelta(heading, branch.startBearing);
-      const abs = Math.abs(rel);
-      if (abs >= 150) through = true;
-      else if (rel >= 20) right = true;
-      else if (rel <= -20) left = true;
-    }
-
-    if (through || (left && right)) roadCrossings++;
-    else if (left || right) sideJunctions++;
+/**
+ * Longest stretch of one rep with no meaningful interruption. Break points are
+ * inferred road crossings and mapped pedestrian crossings — NOT plain
+ * path-to-path junctions (running straight through a park path crossing is not
+ * an interruption). Approximate on purpose.
+ */
+export function computeInterruption(
+  graph: RoutableGraph,
+  edgeIds: string[],
+  cyclic: boolean,
+  opts: {
+    /** Rep distance for the fraction — e.g. the full there-and-back. */
+    repDistanceOverride?: number;
+    /** Breaks the topology misses, e.g. an out-and-back's turnaround. */
+    extraBreaks?: number;
+  } = {},
+): InterruptionProfile {
+  const edges = edgeIds
+    .map((id) => graph.edges.get(id))
+    .filter((e): e is GraphEdge => e !== undefined);
+  const chainDistance = edges.reduce((s, e) => s + e.lengthMeters, 0);
+  const repDistance = opts.repDistanceOverride ?? chainDistance;
+  const extraBreaks = opts.extraBreaks ?? 0;
+  if (edges.length < 2 || chainDistance === 0) {
+    return {
+      interruptionCount: extraBreaks,
+      longestUninterruptedMeters: Math.round(chainDistance),
+      meanUninterruptedMeters: Math.round(repDistance / (extraBreaks + 1)),
+      longestUninterruptedFraction:
+        repDistance > 0 ? Math.round((chainDistance / repDistance) * 100) / 100 : 1,
+    };
   }
 
-  return { roadCrossings, sideJunctions };
+  const n = edges.length;
+  const breaks: number[] = []; // cumulative distance at each break
+  let cum = 0;
+  for (let i = 0; i < n; i++) {
+    cum += edges[i]!.lengthMeters;
+    const last = i === n - 1;
+    if (last && !cyclic) break;
+    const nextEdge = edges[(i + 1) % n]!;
+    const crossingWay = edges[i]!.isCrossing || nextEdge.isCrossing;
+    const roadCrossing =
+      junctionRoadInteraction(graph, edges[i]!, nextEdge) === "crossing";
+    if (crossingWay || roadCrossing) breaks.push(cum);
+  }
+
+  const segments: number[] = [];
+  if (cyclic) {
+    if (breaks.length === 0) segments.push(chainDistance);
+    else {
+      for (let i = 1; i < breaks.length; i++) segments.push(breaks[i]! - breaks[i - 1]!);
+      segments.push(chainDistance - breaks[breaks.length - 1]! + breaks[0]!); // wrap
+    }
+  } else {
+    const pts = [0, ...breaks, chainDistance];
+    for (let i = 1; i < pts.length; i++) segments.push(pts[i]! - pts[i - 1]!);
+  }
+
+  const longest = Math.max(...segments);
+  const interruptionCount = breaks.length + extraBreaks;
+  const segmentCount = Math.max(1, cyclic ? breaks.length : interruptionCount + 1);
+  return {
+    interruptionCount,
+    longestUninterruptedMeters: Math.round(longest),
+    meanUninterruptedMeters: Math.round(repDistance / segmentCount),
+    longestUninterruptedFraction: Math.round((longest / repDistance) * 100) / 100,
+  };
 }
 
 /** Mean position of a polyline's vertices — cheap centroid for clustering. */
@@ -225,7 +304,7 @@ export interface BuildCandidateArgs {
   junctionEdgeIds?: string[];
   anchor: LatLng;
   repeatsSupported: number;
-  /** Interval distance one rep should cover — for `repetitionFit`. */
+  /** Interval distance one rep should cover — for `execution`. */
   targetPerRepMeters: number;
 }
 
@@ -269,6 +348,19 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
         ? straightness(stitchGeometry(graph, junctionEdgeIds))
         : straightness(path);
 
+  const interruption = computeInterruption(
+    graph,
+    junctionEdgeIds,
+    type === "loop",
+    type === "out_and_back"
+      ? { repDistanceOverride: distanceMeters, extraBreaks: 1 }
+      : {},
+  );
+  const featureOffsetsMeters = [
+    ...turnPoints(stitchGeometry(graph, junctionEdgeIds), 45).map((t) => t.offsetMeters),
+    ...featureNodeOffsets(graph, junctionEdges),
+  ];
+
   return {
     id,
     type,
@@ -281,7 +373,7 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     repeatsSupported,
     osm: osmSummary(edges),
     ...(greenSpace ? { greenSpace } : {}),
-    repetitionFit: computeRepetitionFit(type, distanceMeters, args.targetPerRepMeters),
+    execution: computeExecution(type, distanceMeters, args.targetPerRepMeters),
     complexity: computeComplexity({
       path,
       type,
@@ -289,8 +381,10 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
       turnCount,
       junctionCount: junctions,
       roadCrossingCount: roadCrossings,
+      featureOffsetsMeters,
       regularity,
     }),
+    interruption,
     turnCount,
     crossingCount: junctionEdges.filter((e) => e.isCrossing).length,
     junctionCount: junctions,
@@ -299,6 +393,18 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     trafficFree: !runsOnRoad && roadCrossings === 0,
     distanceFromAnchorMeters: Math.round(distanceToPath(anchor, path)),
   };
+}
+
+/** Cumulative offsets of interior junction nodes (degree ≥ 3) along a chain. */
+function featureNodeOffsets(graph: RoutableGraph, edges: GraphEdge[]): number[] {
+  const out: number[] = [];
+  let cum = 0;
+  for (let i = 0; i < edges.length - 1; i++) {
+    cum += edges[i]!.lengthMeters;
+    const node = graph.nodes.get(edges[i]!.toNodeId);
+    if (node && node.degree >= 3) out.push(cum);
+  }
+  return out;
 }
 
 /**

@@ -31,6 +31,29 @@ export function countTurns(path: Path, thresholdDeg = 45): number {
   return turns;
 }
 
+export interface TurnPoint {
+  /** Vertex index in the path. */
+  index: number;
+  /** Cumulative distance along the path to this vertex, metres. */
+  offsetMeters: number;
+  /** Direction change at the vertex, degrees (0–180). */
+  deltaDeg: number;
+}
+
+/** Vertices where the direction change exceeds `thresholdDeg`, with positions. */
+export function turnPoints(path: Path, thresholdDeg = 45): TurnPoint[] {
+  const out: TurnPoint[] = [];
+  let cum = 0;
+  for (let i = 1; i < path.length - 1; i++) {
+    cum += haversineMeters(path[i - 1]!, path[i]!);
+    const inBearing = bearingDegrees(path[i - 1]!, path[i]!);
+    const outBearing = bearingDegrees(path[i]!, path[i + 1]!);
+    const deltaDeg = bearingDeltaDegrees(inBearing, outBearing);
+    if (deltaDeg > thresholdDeg) out.push({ index: i, offsetMeters: cum, deltaDeg });
+  }
+  return out;
+}
+
 /**
  * "Straightness": end-to-end distance divided by path length, 0–1.
  * 1.0 is a perfectly straight line; a loop tends toward 0.
