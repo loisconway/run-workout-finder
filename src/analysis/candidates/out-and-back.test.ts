@@ -6,9 +6,10 @@ import {
   straightSpec,
   type NetworkSpec,
 } from "@test/fixtures/synthetic";
+import { outAndBackOpts } from "@test/fixtures/candidates";
 import { findOutAndBackCandidates } from "./out-and-back";
 
-const opts = { targetMeters: 800, toleranceMeters: 64 };
+const opts = outAndBackOpts(800, 64);
 
 describe("findOutAndBackCandidates", () => {
   it("builds an ~800 m there-and-back from a ~400 m outbound leg", () => {

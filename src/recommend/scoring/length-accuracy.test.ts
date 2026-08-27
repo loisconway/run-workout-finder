@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RouteCandidate, SegmentRequirement } from "@/core";
+import type { SegmentRequirement } from "@/core";
+import { makeCandidate } from "@test/fixtures/candidates";
 import { lengthAccuracyScorer } from "./length-accuracy";
 import { combineScores } from "./combine";
 
@@ -14,27 +15,7 @@ const requirement: SegmentRequirement = {
   prioritiseRepeatability: true,
 };
 
-function candidate(distanceMeters: number): RouteCandidate {
-  return {
-    id: "c",
-    type: "straight",
-    path: [],
-    distanceMeters,
-    startPoint: { lat: 0, lng: 0 },
-    endPoint: { lat: 0, lng: 0 },
-    edgeIds: [],
-    sourceEdgeIds: [],
-    repeatsSupported: 6,
-    osm: { surfaces: [], traffic: [], runnability: [], wayNames: [] },
-    turnCount: 0,
-    crossingCount: 0,
-    junctionCount: 0,
-    roadCrossingCount: 0,
-    sideJunctionCount: 0,
-    trafficFree: true,
-    distanceFromAnchorMeters: 0,
-  };
-}
+const candidate = (distanceMeters: number) => makeCandidate({ distanceMeters });
 
 describe("lengthAccuracyScorer", () => {
   it("scores 1.0 within tolerance", () => {

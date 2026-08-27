@@ -6,9 +6,10 @@ import {
   straightSpec,
   type NetworkSpec,
 } from "@test/fixtures/synthetic";
+import { straightOpts } from "@test/fixtures/candidates";
 import { findStraightCandidates } from "./straight";
 
-const opts = { targetMeters: 800, toleranceMeters: 64 };
+const opts = straightOpts(800, 64);
 
 describe("findStraightCandidates", () => {
   it("finds an ~800 m straight along a continuous street", () => {
@@ -28,10 +29,12 @@ describe("findStraightCandidates", () => {
   it("respects the distance tolerance", () => {
     const graph = buildSyntheticGraph(straightSpec(12, 100));
     // 100 m granularity can't land within ±20 m of 850 m.
-    const tight = findStraightCandidates(graph, [...graph.nodes.keys()], pt(0, 0), {
-      targetMeters: 850,
-      toleranceMeters: 20,
-    });
+    const tight = findStraightCandidates(
+      graph,
+      [...graph.nodes.keys()],
+      pt(0, 0),
+      straightOpts(850, 20),
+    );
     expect(tight).toHaveLength(0);
   });
 

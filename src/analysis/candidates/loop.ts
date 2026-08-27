@@ -6,9 +6,9 @@ import {
   bboxContains,
   bboxPad,
   haversineMeters,
+  ringAreaSqM,
 } from "@/core";
 import {
-  approxEnclosedAreaSqM,
   buildCandidate,
   centroid,
   dedupeCandidates,
@@ -18,8 +18,11 @@ import {
 } from "./shared";
 
 export interface LoopSearchOptions {
-  targetMeters: number;
-  toleranceMeters: number;
+  /** Generate loops with a circuit anywhere in this range, metres. */
+  minMeters: number;
+  maxMeters: number;
+  /** Interval distance one rep should cover — passed through to `repetitionFit`. */
+  targetPerRepMeters: number;
   /** Max directed edges in a loop (keeps cycles simple). */
   maxEdges?: number;
   /** Loops recorded per seed node before the search moves on. */
@@ -58,12 +61,12 @@ export function findLoopCandidates(
 ): RouteCandidate[] {
   const maxEdges = options.maxEdges ?? 22;
   const maxLoopsPerSeed = options.maxLoopsPerSeed ?? 4;
-  const maxSeeds = options.maxSeeds ?? 60;
-  const stepBudget = options.stepBudget ?? 250_000;
+  const maxSeeds = options.maxSeeds ?? 45;
+  const stepBudget = options.stepBudget ?? 160_000;
   const minRatio = options.minAreaPerimeterRatio ?? 2;
 
-  const lower = options.targetMeters - options.toleranceMeters;
-  const upper = options.targetMeters + options.toleranceMeters;
+  const lower = options.minMeters;
+  const upper = options.maxMeters;
 
   const found: RouteCandidate[] = [];
   const seenCycles = new Set<string>();
@@ -93,7 +96,7 @@ export function findLoopCandidates(
         (acc, p, i) => (i === 0 ? 0 : acc + haversineMeters(geom[i - 1]!, p)),
         0,
       );
-      const area = approxEnclosedAreaSqM(geom);
+      const area = ringAreaSqM(geom);
       if (perimeter === 0 || area / perimeter < minRatio) return; // folded / degenerate
 
       seenCycles.add(sourceKey);
@@ -105,6 +108,7 @@ export function findLoopCandidates(
           graph,
           edgeIds,
           anchor,
+          targetPerRepMeters: options.targetPerRepMeters,
           repeatsSupported: Math.max(1, options.repetitionsHint ?? 1),
         }),
       );
@@ -156,15 +160,27 @@ export function findLoopCandidates(
   // Pass 1 — the general search over every nearby seed.
   runSearch(seedNodeIds.slice(0, maxSeeds), () => true);
 
-  // Pass 2 — for each green space near the anchor, a search that may only use
-  // edges *inside that space*: the best loop that never leaves the park.
+  // Pass 2 — for the green spaces nearest the anchor, a search that may only
+  // use edges *inside that space*: the best loop that never leaves the park.
   const anchorArea = bboxPad(
     { south: anchor.lat, north: anchor.lat, west: anchor.lng, east: anchor.lng },
     upper,
   );
-  for (const space of graph.greenSpaces) {
+  const nearbySpaces = graph.greenSpaces
+    .filter((s) => bboxesOverlap(s.bbox, anchorArea))
+    .map((s) => ({
+      s,
+      d: haversineMeters(anchor, {
+        lat: (s.bbox.south + s.bbox.north) / 2,
+        lng: (s.bbox.west + s.bbox.east) / 2,
+      }),
+    }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 8)
+    .map((x) => x.s);
+
+  for (const space of nearbySpaces) {
     if (steps >= stepBudget) break;
-    if (!bboxesOverlap(space.bbox, anchorArea)) continue;
     const inSpaceSeeds: string[] = [];
     for (const node of graph.nodes.values()) {
       if (!bboxContains(space.bbox, node.at)) continue;
@@ -174,13 +190,10 @@ export function findLoopCandidates(
         inSpaceSeeds.push(node.id);
       }
     }
-    runSearch(
-      inSpaceSeeds.slice(0, maxSeeds),
-      (e) => e.greenSpaceId === space.id,
-    );
+    runSearch(inSpaceSeeds.slice(0, maxSeeds), (e) => e.greenSpaceId === space.id);
   }
 
-  found.sort((a, b) => loopRank(a, options.targetMeters) - loopRank(b, options.targetMeters));
+  found.sort((a, b) => loopRank(a) - loopRank(b));
   return clusterLoops(dedupeCandidates(found), options.clusterMeters ?? 90);
 }
 
@@ -214,17 +227,25 @@ function clusterLoops(loops: RouteCandidate[], meters: number): RouteCandidate[]
   return kept;
 }
 
-function loopRank(c: RouteCandidate, target: number): number {
-  // Lower is better. Staying *inside* a park is the biggest lever; among loops
-  // that do, prefer the simplest (compact, few turns) close to target length.
-  const cov = c.greenSpace?.coverage ?? 0;
-  const parkBonus = cov >= 0.9 ? -6 : cov >= 0.6 ? -3 : cov >= 0.4 ? -1 : 0;
+const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+  exact: 0,
+  "clean-multi-lap": 0.4,
+  "slight-partial": 1.2,
+  "awkward-partial": 2.5,
+  "too-long": 3,
+};
+
+/**
+ * Ordering used only to decide which loops survive the per-type cap — NOT a
+ * scoring model. Complexity dominates so a convoluted loop can't be rescued by
+ * green-space coverage; the park nudge is small and deliberate.
+ */
+function loopRank(c: RouteCandidate): number {
   return (
-    parkBonus +
-    (c.trafficFree ? 0 : 4) +
-    c.roadCrossingCount * 3 +
-    (1 - loopCompactness(c.path)) * 3.5 +
-    Math.abs(c.distanceMeters - target) * 0.01 +
-    c.turnCount * 0.2
+    FIT_PENALTY[c.repetitionFit.quality] +
+    c.complexity.score * 3 +
+    c.roadCrossingCount * 1.5 +
+    (c.trafficFree ? 0 : 0.5) +
+    (c.greenSpace ? -0.5 * c.greenSpace.coverage : 0)
   );
 }

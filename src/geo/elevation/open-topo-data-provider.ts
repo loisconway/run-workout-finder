@@ -14,6 +14,8 @@ export interface OpenTopoDataOptions {
   userAgent: string;
   /** Max points per request (Open-Topo-Data public limit is 100). */
   batchSize?: number;
+  /** Minimum gap between requests, ms (public instance allows 1/s). Default 0. */
+  minIntervalMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -30,15 +32,20 @@ interface OtdResponse {
 export class OpenTopoDataProvider implements ElevationProvider {
   private readonly fetchImpl: typeof fetch;
   private readonly batchSize: number;
+  private readonly minIntervalMs: number;
 
   constructor(private readonly opts: OpenTopoDataOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.batchSize = opts.batchSize ?? 100;
+    this.minIntervalMs = opts.minIntervalMs ?? 0;
   }
 
   async sample(points: LatLng[]): Promise<Result<ElevationSample[]>> {
     const out: ElevationSample[] = [];
     for (let i = 0; i < points.length; i += this.batchSize) {
+      if (i > 0 && this.minIntervalMs > 0) {
+        await new Promise((r) => setTimeout(r, this.minIntervalMs));
+      }
       const batch = points.slice(i, i + this.batchSize);
       const locations = batch.map((p) => `${p.lat},${p.lng}`).join("|");
       const url = `${this.opts.baseUrl}/${this.opts.dataset}?locations=${encodeURIComponent(

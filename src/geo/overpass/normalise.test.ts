@@ -65,6 +65,41 @@ describe("normaliseOverpass", () => {
     expect(net.edges.some((e) => e.id.startsWith("osm:way:2001"))).toBe(false);
   });
 
+  it("excludes a private green space and the paths inside it", () => {
+    const withPrivate = {
+      elements: [
+        {
+          type: "way",
+          id: 3001,
+          nodes: [30, 31],
+          geometry: [
+            { lat: 52.2011, lon: 0.102 },
+            { lat: 52.2011, lon: 0.103 },
+          ],
+          tags: { highway: "footway" },
+        },
+        {
+          type: "way",
+          id: 3002,
+          nodes: [40, 41, 42, 43, 40],
+          geometry: [
+            { lat: 52.2005, lon: 0.1015 },
+            { lat: 52.2005, lon: 0.104 },
+            { lat: 52.2018, lon: 0.104 },
+            { lat: 52.2018, lon: 0.1015 },
+            { lat: 52.2005, lon: 0.1015 },
+          ],
+          tags: { leisure: "park", name: "Private Grounds", access: "private" },
+        },
+      ],
+    };
+    const r = normaliseOverpass(withPrivate, bbox, "test");
+    if (!isOk(r)) throw new Error("expected ok");
+    expect(r.value.greenSpaces.some((g) => g.name === "Private Grounds")).toBe(false);
+    // The footway sits inside the private polygon and has no own foot=yes.
+    expect(r.value.edges.some((e) => e.id.startsWith("osm:way:3001"))).toBe(false);
+  });
+
   it("always carries OSM attribution", () => {
     const r = normaliseOverpass(fixture, bbox, "test");
     if (!isOk(r)) throw new Error("expected ok");

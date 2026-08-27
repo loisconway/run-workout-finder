@@ -1,0 +1,162 @@
+/**
+ * The dimensions the recommendation engine will score a `RouteCandidate` on.
+ *
+ * This file defines *what* is measured and *why*. It deliberately does NOT set
+ * final weights — `PROVISIONAL_EQUAL_WEIGHTS` is a placeholder so the pipeline
+ * can be wired end to end. Real weights must be tuned against user-labelled
+ * candidates for real workouts (see `docs/scoring-dimensions.md`).
+ *
+ * Nothing here consumes a `Workout`; all inputs come from `RouteCandidate` +
+ * `SegmentRequirement`, per the layering in ARCHITECTURE.md.
+ */
+export type ScoringDimensionKey =
+  | "length_fit"
+  | "repetition_fit"
+  | "flatness"
+  | "surface_quality"
+  | "traffic_exposure"
+  | "route_simplicity"
+  | "interruptions"
+  | "anchor_proximity"
+  | "green_context"
+  | "data_confidence";
+
+export interface ScoringDimension {
+  key: ScoringDimensionKey;
+  title: string;
+  /** One-paragraph explanation of what this measures and why it matters. */
+  description: string;
+  /** Candidate / requirement fields that feed it. */
+  inputs: string[];
+  /** All dimensions are normalised so a higher sub-score is better. */
+  direction: "higher-is-better";
+}
+
+export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
+  {
+    key: "length_fit",
+    title: "Length fit",
+    description:
+      "How close the candidate's repeatable unit is to a distance that " +
+      "produces the interval cleanly. NOT simply |distance − target|: an " +
+      "800 m and a 400 m loop both score full for an 800 m rep. Derived from " +
+      "repetitionFit — distance to the nearest clean composition, in metres.",
+    inputs: ["repetitionFit.lapsPerRep", "repetitionFit.partialLapMeters", "requirement.targetLengthMeters"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "repetition_fit",
+    title: "Repetition cleanliness",
+    description:
+      "Whether the runner can hit the rep distance without an awkward partial " +
+      "lap. 1 lap and 2–3 clean laps score high; 1.33 laps scores low; a loop " +
+      "longer than the target (partial lap only) scores lowest. Separate from " +
+      "length_fit so the engine can weight 'simple whole number of laps' " +
+      "independently of raw distance error.",
+    inputs: ["repetitionFit.quality", "repetitionFit.lapRemainder", "repetitionFit.nearestWholeLaps"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "flatness",
+    title: "Flatness",
+    description:
+      "For interval reps, flat ground matters. Uses the banded elevation " +
+      "profile (avg absolute gradient + uncertainty), compared against the " +
+      "requirement's maxAvgGradePercent as a tolerance, not a hard cut. " +
+      "Reported and scored with the profile's own uncertainty — a route that " +
+      "is 'flat ± 1.5%' is not distinguished from 'flat ± 1%'.",
+    inputs: ["elevation.gradient", "elevation.quality", "requirement.maxAvgGradePercent"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "surface_quality",
+    title: "Surface",
+    description:
+      "Paved / firm ground is better for fast reps than loose. `unknown` is " +
+      "NOT penalised (most paths have no surface tag) — it feeds " +
+      "data_confidence instead. Loose surface is a mild down-weight against " +
+      "the requirement's minSurface.",
+    inputs: ["osm.surfaces", "requirement.minSurface"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "traffic_exposure",
+    title: "Traffic exposure",
+    description:
+      "How much motor traffic the route runs alongside. `none`/`low` score " +
+      "high; a route on or beside a through-road scores low. Compared against " +
+      "the requirement's maxTraffic. `unknown` is not penalised.",
+    inputs: ["osm.traffic", "trafficFree", "requirement.maxTraffic"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "route_simplicity",
+    title: "Route simplicity",
+    description:
+      "A simple route beats a convoluted one. Combines turn density, sharp " +
+      "turns, junction count and geometry irregularity (compactness for " +
+      "loops, straightness for open routes). This dimension exists so that " +
+      "'100% inside a park' can NOT rescue a highly convoluted loop — " +
+      "green_context and route_simplicity are weighted separately.",
+    inputs: ["complexity.turnsPer100m", "complexity.sharpTurns", "complexity.junctions", "complexity.irregularity"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "interruptions",
+    title: "Interruptions",
+    description:
+      "How often a rep is broken up: inferred road crossings (a road cutting " +
+      "the running line) weigh heavily; one-sided side junctions weigh " +
+      "lightly; mapped pedestrian crossings count. Distinct from " +
+      "route_simplicity, which is about shape rather than stopping.",
+    inputs: ["roadCrossingCount", "sideJunctionCount", "crossingCount"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "anchor_proximity",
+    title: "Anchor proximity",
+    description:
+      "How far the venue is from the runner's chosen start. A great venue " +
+      "1.5 km away is still worth showing but loses to an equal one nearby. " +
+      "Soft — it should shade ranking, not gate it.",
+    inputs: ["distanceFromAnchorMeters", "requirement (implied search radius)"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "green_context",
+    title: "Green-space context",
+    description:
+      "A contextual signal, not an assumption that green space is always " +
+      "best. Uses coverage (fraction of the route inside a space) and the " +
+      "space *type*: park / recreation_ground / common are preferred; " +
+      "woodland / grassland / nature_reserve are neutral; cemetery is a " +
+      "down-weight (still allowed). Private/inaccessible spaces are already " +
+      "excluded upstream. A flat, simple street route can outrank a " +
+      "park route — this dimension is bounded so it cannot dominate.",
+    inputs: ["greenSpace.coverage", "greenSpace.kind", "greenSpaceDesirability()"],
+    direction: "higher-is-better",
+  },
+  {
+    key: "data_confidence",
+    title: "Data confidence",
+    description:
+      "How much of the assessment rests on present vs missing OSM data " +
+      "(unknown surface, unknown traffic, sparse elevation). Low confidence " +
+      "should widen the gap a candidate needs to win by, and drive the " +
+      "explanation text ('surface not recorded — assumed pavement'). It does " +
+      "not by itself make a route bad.",
+    inputs: ["osm.surfaces (unknown share)", "osm.traffic (unknown share)", "elevation.quality"],
+    direction: "higher-is-better",
+  },
+] as const;
+
+export type ScoringWeights = Record<ScoringDimensionKey, number>;
+
+/**
+ * PLACEHOLDER. Every dimension weighted equally. This is NOT a tuned model and
+ * must not ship as-is — it exists only so the ranking pipeline can be built and
+ * the diagnostic can show a "what if weights were equal" column.
+ */
+export const PROVISIONAL_EQUAL_WEIGHTS: ScoringWeights = Object.fromEntries(
+  SCORING_DIMENSIONS.map((d) => [d.key, 1]),
+) as ScoringWeights;

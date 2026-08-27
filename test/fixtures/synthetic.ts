@@ -53,6 +53,7 @@ export interface GreenSpaceSpec {
   id?: string;
   name?: string;
   kind?: GreenSpaceKind;
+  access?: "public" | "restricted" | "unknown";
   /** Outer ring as metre coords (use `pt`). */
   ring: Path;
 }
@@ -78,6 +79,7 @@ function toGreenSpace(spec: GreenSpaceSpec, i: number): GreenSpace {
     id: spec.id ?? `green:${i}`,
     ...(spec.name ? { name: spec.name } : {}),
     kind: spec.kind ?? "park",
+    access: spec.access ?? "public",
     rings: [spec.ring],
     bbox: { south, west, north, east },
     areaSqM: Math.round(ringAreaSqM(spec.ring)),

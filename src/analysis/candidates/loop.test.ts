@@ -6,9 +6,10 @@ import {
   straightSpec,
   type NetworkSpec,
 } from "@test/fixtures/synthetic";
+import { loopOpts } from "@test/fixtures/candidates";
 import { findLoopCandidates } from "./loop";
 
-const opts = { targetMeters: 800, toleranceMeters: 64 };
+const opts = loopOpts(800, 64);
 
 describe("findLoopCandidates", () => {
   it("finds an ~800 m block loop in a street grid", () => {

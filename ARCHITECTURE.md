@@ -235,6 +235,30 @@ Decisions:
   as a raw diagnostic only.
 - Loops are **clustered by centroid** so several ways round the same park
   collapse to the simplest one.
+- **Generation is permissive, ranking is separate.** The finder no longer
+  restricts to ±tolerance: it probes ~target, ½-target and ⅓-target lengths and
+  loops from ~0.3× to 1.3× target. Each candidate carries a **`repetitionFit`**
+  (how its unit composes into one rep — laps, whole-lap distance, partial-lap
+  leftover, quality band `exact | clean-multi-lap | slight-partial |
+  awkward-partial | too-long`) and a **`complexity`** analysis (turns, sharp
+  turns, junctions, inferred crossings, turn density, geometry irregularity,
+  provisional composite). The internal shortlist ordering is a plausibility
+  sort only — no green / flatness weighting.
+- **Green space is contextual, not a bias.** `GreenSpace` gains `access`
+  (`public | restricted | unknown`); `restricted` spaces are dropped and the
+  paths inside them removed at normalisation. `greenSpaceDesirability(kind)`
+  gives a qualitative hint (park/rec-ground/common preferred; woodland/grassland
+  neutral; cemetery discouraged). Loop ranking no longer lets park coverage
+  outweigh complexity.
+- **Elevation**: `ElevationGrid` (coarse lat/lng terrain grid, fetched once per
+  fixture area by `npm run dev:build-elevation`). `analysis/elevation/grid.ts`
+  bilinearly samples it along a path; `profileFromGrid` caps confidence at
+  `sparse` and widens the uncertainty band, since the grid is coarser than a
+  rep's geometry. Candidate search stays geometry-only; elevation is attached
+  downstream.
+- **Scoring dimensions** are defined in `src/recommend/scoring/dimensions.ts`
+  and `docs/scoring-dimensions.md` — 10 named axes, weights deliberately left as
+  an equal-weight placeholder.
 - **Green space** (`GreenSpace`): the Overpass query now also pulls parks / rec
   grounds / commons / cemeteries / woods (`way` + multipolygon `relation`).
   `normalise` reconstructs the polygons and tags each network edge with the

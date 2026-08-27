@@ -6,6 +6,7 @@ export * from "./geo";
 export * from "./workout";
 export * from "./network";
 export * from "./green";
+export * from "./elevation-grid";
 export * from "./graph";
 export * from "./candidate";
 export * from "./analysis";

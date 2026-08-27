@@ -56,6 +56,20 @@ describe("extractGreenSpaces", () => {
     expect(spaces[0]!.rings).toHaveLength(1); // inner ring ignored
   });
 
+  it("records access from the feature's own tags", () => {
+    const spaces = extractGreenSpaces({
+      elements: [
+        { type: "way", id: 20, geometry: bigRing, tags: { leisure: "park" } },
+        { type: "way", id: 21, geometry: bigRing, tags: { leisure: "park", access: "private" } },
+        { type: "way", id: 22, geometry: bigRing, tags: { leisure: "pitch", access: "no", foot: "yes" } },
+      ],
+    });
+    expect(spaces.find((s) => s.id === "osm:way:20")!.access).toBe("unknown");
+    expect(spaces.find((s) => s.id === "osm:way:21")!.access).toBe("restricted");
+    // leisure=pitch isn't a green-space kind we keep, so id 22 is absent.
+    expect(spaces.some((s) => s.id === "osm:way:22")).toBe(false);
+  });
+
   it("classifies by tag", () => {
     const kinds = extractGreenSpaces({
       elements: [

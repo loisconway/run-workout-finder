@@ -13,9 +13,11 @@ import {
   type WayKind,
   haversineMeters,
   pathLengthMeters,
-  toRadians,
+  ringAreaSqM,
 } from "@/core";
-import { countTurns } from "@/analysis/geometry/path";
+import { countTurns, straightness } from "@/analysis/geometry/path";
+import { computeComplexity } from "./complexity";
+import { computeRepetitionFit } from "./repetition-fit";
 
 /** Residential streets and bigger — ways the runner has to cross. */
 export function isRoadKind(kind: WayKind): boolean {
@@ -177,7 +179,7 @@ export function centroid(path: Path): LatLng {
 export function loopCompactness(path: Path): number {
   const perimeter = pathLengthMeters(path);
   if (perimeter === 0) return 0;
-  return (4 * Math.PI * approxEnclosedAreaSqM(path)) / (perimeter * perimeter);
+  return (4 * Math.PI * ringAreaSqM(path)) / (perimeter * perimeter);
 }
 
 function distinct<T>(values: T[]): T[] {
@@ -209,29 +211,6 @@ export function osmSummary(edges: GraphEdge[]): CandidateOsmSummary {
   };
 }
 
-/**
- * Signed area of a polyline treated as a closed ring, square metres, via a
- * local equirectangular projection. Used only to reject folded/degenerate
- * loops — not presented to users.
- */
-export function approxEnclosedAreaSqM(path: Path): number {
-  if (path.length < 3) return 0;
-  const lat0 = toRadians(path[0]!.lat);
-  const mPerDegLat = 111_132;
-  const mPerDegLng = 111_320 * Math.cos(lat0);
-  const xy = path.map((p) => ({
-    x: (p.lng - path[0]!.lng) * mPerDegLng,
-    y: (p.lat - path[0]!.lat) * mPerDegLat,
-  }));
-  let area = 0;
-  for (let i = 0; i < xy.length; i++) {
-    const a = xy[i]!;
-    const b = xy[(i + 1) % xy.length]!;
-    area += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(area) / 2;
-}
-
 export interface BuildCandidateArgs {
   id: string;
   type: RouteType;
@@ -246,6 +225,8 @@ export interface BuildCandidateArgs {
   junctionEdgeIds?: string[];
   anchor: LatLng;
   repeatsSupported: number;
+  /** Interval distance one rep should cover — for `repetitionFit`. */
+  targetPerRepMeters: number;
 }
 
 /** Assemble a `RouteCandidate` (with all derived metadata) from an edge chain. */
@@ -276,6 +257,18 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
   const runsOnRoad = junctionEdges.some((e) => isRoadKind(e.wayKind));
   const greenSpace = dominantGreenSpace(graph, edges);
 
+  const turnCount = countTurns(path, 45);
+  const junctions = junctionCount(graph, nodeIds);
+  // Regularity: compactness for loops; straightness of the outbound leg for
+  // out-and-backs (the full path doubles back by design); straightness for
+  // straights.
+  const regularity =
+    type === "loop"
+      ? loopCompactness(path)
+      : type === "out_and_back"
+        ? straightness(stitchGeometry(graph, junctionEdgeIds))
+        : straightness(path);
+
   return {
     id,
     type,
@@ -288,9 +281,19 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     repeatsSupported,
     osm: osmSummary(edges),
     ...(greenSpace ? { greenSpace } : {}),
-    turnCount: countTurns(path, 45),
+    repetitionFit: computeRepetitionFit(type, distanceMeters, args.targetPerRepMeters),
+    complexity: computeComplexity({
+      path,
+      type,
+      distanceMeters,
+      turnCount,
+      junctionCount: junctions,
+      roadCrossingCount: roadCrossings,
+      regularity,
+    }),
+    turnCount,
     crossingCount: junctionEdges.filter((e) => e.isCrossing).length,
-    junctionCount: junctionCount(graph, nodeIds),
+    junctionCount: junctions,
     roadCrossingCount: roadCrossings,
     sideJunctionCount: sideJunctions,
     trafficFree: !runsOnRoad && roadCrossings === 0,

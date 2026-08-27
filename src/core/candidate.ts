@@ -1,5 +1,5 @@
 import type { LatLng, Path } from "./geo";
-import type { ElevationProfile } from "./analysis";
+import type { ElevationProfile, RepetitionFit, RouteComplexity } from "./analysis";
 import type {
   Runnability,
   SurfaceQuality,
@@ -80,6 +80,12 @@ export interface RouteCandidate {
    * `coverage` near 1 stays inside the park for its whole length.
    */
   greenSpace?: RouteGreenSpace;
+
+  /** How this candidate's repeatable unit composes into one interval rep. */
+  repetitionFit: RepetitionFit;
+
+  /** Geometric "how complicated" analysis (raw components + provisional score). */
+  complexity: RouteComplexity;
 
   // --- geometric quality signals (inputs to scoring) ---
   /** Number of turns sharper than ~45° along one repetition. */

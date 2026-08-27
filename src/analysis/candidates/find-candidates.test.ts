@@ -37,10 +37,31 @@ describe("findCandidates — synthetic", () => {
     expect(diagnostics.seedCount).toBeGreaterThan(0);
 
     for (const c of candidates) {
-      expect(Math.abs(c.distanceMeters - 800)).toBeLessThanOrEqual(64);
+      // Generation is a broad band, not ±tolerance.
+      expect(c.distanceMeters).toBeGreaterThanOrEqual(200);
+      expect(c.distanceMeters).toBeLessThanOrEqual(800 * 1.35);
       expect(c.path.length).toBeGreaterThanOrEqual(2);
       expect(c.sourceEdgeIds.length).toBeGreaterThan(0);
+      expect(c.repetitionFit.targetPerRepMeters).toBe(800);
     }
+  });
+
+  it("includes both a ~target unit and a ~half-target unit (2 laps)", () => {
+    // 200 m grid: a block loop = 800 m (1 lap); a half-block path run isn't
+    // possible, but a 400 m loop is (2 laps). At least one clean multi-lap.
+    const graph = buildSyntheticGraph(gridSpec(10, 10, 200));
+    const { candidates } = findCandidatesDetailed({
+      graph,
+      requirement,
+      anchor: pt(900, 900),
+    });
+    const qualities = new Set(candidates.map((c) => c.repetitionFit.quality));
+    expect(qualities.has("exact")).toBe(true);
+    expect(
+      candidates.some(
+        (c) => c.repetitionFit.quality === "clean-multi-lap" && c.repetitionFit.nearestWholeLaps >= 2,
+      ),
+    ).toBe(true);
   });
 
   it("honours the limit", () => {
@@ -102,8 +123,9 @@ describe("findCandidates — real neighbourhood fixture", () => {
     expect(types.size).toBeGreaterThanOrEqual(2);
 
     for (const c of run.candidates) {
-      expect(c.distanceMeters).toBeGreaterThanOrEqual(736);
-      expect(c.distanceMeters).toBeLessThanOrEqual(864);
+      // Broad generation band, not ±tolerance.
+      expect(c.distanceMeters).toBeGreaterThanOrEqual(200);
+      expect(c.distanceMeters).toBeLessThanOrEqual(1100);
       expect(c.path.length).toBeGreaterThanOrEqual(2);
       // Nothing legally inaccessible ever reaches a candidate.
       for (const eid of c.edgeIds) {
@@ -112,6 +134,15 @@ describe("findCandidates — real neighbourhood fixture", () => {
         expect(edge.access).not.toBe("no");
       }
     }
+  });
+
+  it("compares rep structures: exact, clean multi-lap and partial all present", () => {
+    const qualities = new Set(run.candidates.map((c) => c.repetitionFit.quality));
+    expect(qualities.has("exact")).toBe(true);
+    // With ½- and ⅓-target probes there should be a clean multi-lap option.
+    expect(
+      run.candidates.some((c) => c.repetitionFit.nearestWholeLaps >= 2),
+    ).toBe(true);
   });
 
   it("finds candidates that stay inside a park near the anchor", () => {

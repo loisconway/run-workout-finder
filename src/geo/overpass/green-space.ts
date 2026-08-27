@@ -1,6 +1,7 @@
 import {
   type BBox,
   type GreenSpace,
+  type GreenSpaceAccess,
   type GreenSpaceKind,
   type LatLng,
   type Path,
@@ -71,6 +72,19 @@ function classify(tags: OsmTags): GreenSpaceKind | undefined {
   return undefined;
 }
 
+const RESTRICTED_ACCESS = new Set(["private", "no", "permit", "members"]);
+const OPEN_FOOT = new Set(["yes", "designated", "permissive", "official"]);
+
+function classifyAccess(tags: OsmTags): GreenSpaceAccess {
+  const foot = tags["foot"];
+  if (foot && OPEN_FOOT.has(foot)) return "public";
+  if (foot && RESTRICTED_ACCESS.has(foot)) return "restricted";
+  const access = tags["access"];
+  if (access && RESTRICTED_ACCESS.has(access)) return "restricted";
+  if (access === "yes" || access === "public") return "public";
+  return "unknown";
+}
+
 function toRing(geometry: Array<OverpassGeomPoint | null> | undefined): Path | undefined {
   if (!geometry || geometry.length < 4) return undefined;
   const pts: LatLng[] = [];
@@ -124,6 +138,7 @@ export function extractGreenSpaces(raw: unknown): GreenSpace[] {
         id: `osm:way:${way.id}`,
         ...(way.tags?.["name"] ? { name: way.tags["name"] } : {}),
         kind,
+        access: classifyAccess(way.tags ?? {}),
         rings: [ring],
         bbox: bboxOf([ring]),
         areaSqM: Math.round(area),
@@ -145,6 +160,7 @@ export function extractGreenSpaces(raw: unknown): GreenSpace[] {
         id: `osm:relation:${rel.id}`,
         ...(rel.tags?.["name"] ? { name: rel.tags["name"] } : {}),
         kind,
+        access: classifyAccess(rel.tags ?? {}),
         rings,
         bbox: bboxOf(rings),
         areaSqM: Math.round(area),

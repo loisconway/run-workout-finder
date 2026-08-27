@@ -6,45 +6,60 @@ import {
   type SegmentRequirement,
 } from "@/core";
 import { seedsNearAnchor } from "./shared";
-import { findStraightCandidates } from "./straight";
+import { findStraightCandidates, type DistanceProbe } from "./straight";
 import { findOutAndBackCandidates } from "./out-and-back";
 import { findLoopCandidates } from "./loop";
 
 /**
- * Candidate search — the highest-risk part of the product.
+ * Candidate search — enumerate places that could host the reps as `straight`,
+ * `out_and_back`, and `loop` candidates.
  *
- * Given a routable graph, a search anchor, and a `SegmentRequirement` (target
- * length, tolerance, reps), enumerate places that could host the reps as
- * `straight`, `out_and_back`, and `loop` candidates.
+ * Generation is deliberately *permissive*: it does not restrict to a narrow
+ * band around the interval distance. It returns "approximately target",
+ * "shorter repeatable" (½, ⅓ target) and "slightly longer" candidates and
+ * lets the recommendation engine decide which are useful. Every candidate
+ * carries a `repetitionFit` (how its unit composes into one rep) and a
+ * `complexity` analysis.
  *
- * This is Phase 1: correct and deterministic, deliberately not optimised.
- * Scoring / ranking / elevation happen downstream — every candidate here has
- * geometry and geometric metadata but no `elevation` yet.
- *
- * Pure: no I/O, no framework, no AI.
+ * Pure: no I/O, no framework, no AI. Elevation is attached downstream.
  */
 export interface FindCandidatesInput {
   graph: RoutableGraph;
   requirement: SegmentRequirement;
   /** Centre of the search (the runner's chosen start point). */
   anchor: LatLng;
-  /**
-   * How far from the anchor to look for candidate ground, metres. Defaults to
-   * roughly 1.5× the target length plus a margin.
-   */
+  /** How far from the anchor to look, metres. Defaults from the target length. */
   searchRadiusMeters?: number;
   /** Seed nodes to grow candidates from. Defaults to every node in radius. */
   seedNodeIds?: string[];
-  /** Max candidates returned across all types. Default 24. */
+  /** Max candidates returned across all types. Default 40. */
   limit?: number;
 }
 
+// Kept per type before the overall shortlist is cut to `limit`. Generous — the
+// recommendation engine, not this stage, decides what is actually good.
 const PER_TYPE_KEEP: Record<RouteType, number> = {
-  straight: 10,
-  out_and_back: 8,
-  loop: 8,
+  straight: 16,
+  out_and_back: 14,
+  loop: 14,
   repeated_circuit: 0,
 };
+
+/**
+ * The lengths candidate generation looks for, derived from the interval target.
+ * A generous spread so the recommendation engine can compare rep structures.
+ */
+export function distanceProbes(targetMeters: number): DistanceProbe[] {
+  return (
+    [
+      // Wide band around the target catches "approximately target" and
+      // "slightly longer" in one pass.
+      { targetMeters: targetMeters, toleranceMeters: targetMeters * 0.16 },
+      { targetMeters: targetMeters / 2, toleranceMeters: targetMeters * 0.1 },
+      { targetMeters: targetMeters / 3, toleranceMeters: targetMeters * 0.08 },
+    ] as DistanceProbe[]
+  ).filter((p) => p.targetMeters >= 220);
+}
 
 export function findCandidates(input: FindCandidatesInput): RouteCandidate[] {
   return findCandidatesDetailed(input).candidates;
@@ -62,30 +77,40 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
 } {
   const { graph, requirement, anchor } = input;
   const target = requirement.targetLengthMeters;
-  const tolerance = requirement.toleranceMeters;
-  const limit = input.limit ?? 24;
+  const limit = input.limit ?? 40;
 
-  const radius = input.searchRadiusMeters ?? Math.round(target * 1.5 + 300);
-  const seedNodeIds =
-    input.seedNodeIds ?? seedsNearAnchor(graph, anchor, radius);
+  const radius = input.searchRadiusMeters ?? Math.round(target * 1.6 + 400);
+  const seedNodeIds = input.seedNodeIds ?? seedsNearAnchor(graph, anchor, radius);
 
-  const straight = findStraightCandidates(graph, seedNodeIds, anchor, {
-    targetMeters: target,
-    toleranceMeters: tolerance,
+  const probes = distanceProbes(target);
+  const common = {
+    probes,
+    targetPerRepMeters: target,
     repetitionsHint: requirement.repetitions,
-  });
-  const outAndBack = findOutAndBackCandidates(graph, seedNodeIds, anchor, {
-    targetMeters: target,
-    toleranceMeters: tolerance,
-    repetitionsHint: requirement.repetitions,
-  });
+  };
+
+  // Seeds are nearest-first; walking/DFS cost scales with seed count, so cap
+  // each sub-search to a sensible neighbourhood.
+  const straight = findStraightCandidates(
+    graph,
+    seedNodeIds.slice(0, 2200),
+    anchor,
+    common,
+  );
+  const outAndBack = findOutAndBackCandidates(
+    graph,
+    seedNodeIds.slice(0, 1600),
+    anchor,
+    common,
+  );
   const loops = findLoopCandidates(graph, seedNodeIds, anchor, {
-    targetMeters: target,
-    toleranceMeters: tolerance,
+    minMeters: Math.max(220, target * 0.28),
+    maxMeters: target * 1.3,
+    targetPerRepMeters: target,
     repetitionsHint: requirement.repetitions,
   });
 
-  const byPreference = orderByRequirement(
+  const shortlist = orderForShortlist(
     [
       ...straight.slice(0, PER_TYPE_KEEP.straight),
       ...outAndBack.slice(0, PER_TYPE_KEEP.out_and_back),
@@ -94,7 +119,7 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
     requirement,
   );
 
-  const candidates = byPreference.slice(0, limit);
+  const candidates = shortlist.slice(0, limit);
 
   return {
     candidates,
@@ -115,36 +140,34 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
 }
 
 /**
- * Order candidates by: how well the length matches, then the requirement's
- * type preference, then geometric cleanliness. This is a provisional ordering
- * so the dev tool surfaces the most relevant candidates first — the real
- * multi-signal scorer (flatness, traffic, repeatability) lands with the
- * recommendation engine.
+ * Order the shortlist so the most *plausible* candidates survive the `limit`
+ * cut. This is NOT the recommendation score — no green-space or flatness
+ * weighting here on purpose. It prefers candidates that compose cleanly into a
+ * rep, are geometrically simple, match the requirement's type preference, and
+ * are near the anchor.
  */
-function orderByRequirement(
+function orderForShortlist(
   candidates: RouteCandidate[],
   requirement: SegmentRequirement,
 ): RouteCandidate[] {
   const typeRank = new Map<RouteType, number>(
     requirement.acceptableTypes.map((t, i) => [t, i]),
   );
-  const provisionalScore = (c: RouteCandidate): number => {
-    const lengthErr = Math.abs(c.distanceMeters - requirement.targetLengthMeters);
-    const lengthScore = Math.max(0, 1 - lengthErr / (requirement.toleranceMeters * 3));
-    const typePenalty = (typeRank.get(c.type) ?? 9) * 0.08;
-    const interruption =
-      -c.roadCrossingCount * 0.25 -
-      c.sideJunctionCount * 0.03 -
-      c.crossingCount * 0.05 -
-      c.turnCount * 0.01;
-    const trafficFreeBonus = c.trafficFree ? 0.15 : 0;
-    const greenBonus = c.greenSpace ? c.greenSpace.coverage * 0.25 : 0;
-    // Mild pull toward the anchor: a great venue 1.5 km away still shows, but
-    // an equally good one next door outranks it.
-    const anchorPenalty = Math.min(0.3, c.distanceFromAnchorMeters / 4000);
-    return (
-      lengthScore - typePenalty + interruption + trafficFreeBonus + greenBonus - anchorPenalty
-    );
+  const fitPenalty: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+    exact: 0,
+    "clean-multi-lap": 0.6,
+    "slight-partial": 1.2,
+    "awkward-partial": 2.2,
+    "too-long": 3,
   };
-  return [...candidates].sort((a, b) => provisionalScore(b) - provisionalScore(a));
+  const key = (c: RouteCandidate): number =>
+    fitPenalty[c.repetitionFit.quality] +
+    // Fewer laps per rep is simpler to execute — a 1-lap 800 beats a 3-lap 260.
+    Math.max(0, c.repetitionFit.nearestWholeLaps - 1) * 0.5 +
+    c.complexity.score * 2 +
+    c.roadCrossingCount * 1 +
+    (typeRank.get(c.type) ?? 9) * 0.3 +
+    Math.min(1.5, c.distanceFromAnchorMeters / 1500);
+
+  return [...candidates].sort((a, b) => key(a) - key(b));
 }

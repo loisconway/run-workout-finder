@@ -20,13 +20,15 @@ build this fixture. They are confined to `test/`:
 Edit `dev-location.ts`, then:
 
 ```bash
-npm run dev:build-fixture            # fetches fresh OSM data from Overpass
+npm run dev:build-fixture            # OSM network + green space, from Overpass
+npm run dev:build-elevation          # coarse elevation grid, from Open-Topo-Data
 # or, from a saved Overpass response:
 npm run dev:build-fixture -- --raw path/to/overpass.json
 ```
 
-This rewrites `<slug>.network.json`. Coordinates are rounded to ~0.1 m and the
-network is clipped to the configured radius to keep the committed file lean.
+`build-fixture` rewrites `<slug>.network.json` (coords rounded to ~0.1 m,
+clipped to the radius). `build-elevation` writes `<slug>.elevation.json`
+(a ~120 m grid).
 
 ## Current fixture
 

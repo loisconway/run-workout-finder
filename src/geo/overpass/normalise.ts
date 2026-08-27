@@ -87,7 +87,9 @@ export function normaliseOverpass(
       Boolean((e as OverpassWay).tags?.["highway"]),
   );
 
-  const greenSpaces = extractGreenSpaces(raw);
+  const allGreenSpaces = extractGreenSpaces(raw);
+  const greenSpaces = allGreenSpaces.filter((g) => g.access !== "restricted");
+  const restrictedSpaces = allGreenSpaces.filter((g) => g.access === "restricted");
 
   // Pass 1: how many ways touch each node? Endpoints and shared nodes are the
   // split points that define graph topology.
@@ -143,6 +145,17 @@ export function normaliseOverpass(
         lat: (g as { lat: number; lon: number }).lat,
         lng: (g as { lat: number; lon: number }).lon,
       }));
+
+      // Drop paths that lie inside an explicitly private/members-only green
+      // space, unless the way itself carries a public foot permission.
+      if (
+        access !== "allowed" &&
+        greenSpaceAt(midpoint(path), restrictedSpaces) !== undefined
+      ) {
+        segStart = i;
+        continue;
+      }
+
       const fromId = nodeId(segIds[0]!);
       const toId = nodeId(segIds[segIds.length - 1]!);
 

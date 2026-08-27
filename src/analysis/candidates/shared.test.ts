@@ -6,8 +6,9 @@ import {
   straightSpec,
   type NetworkSpec,
 } from "@test/fixtures/synthetic";
+import { ringAreaSqM } from "@/core";
+import { straightOpts } from "@test/fixtures/candidates";
 import {
-  approxEnclosedAreaSqM,
   dedupeCandidates,
   interruptionMetrics,
   seedsNearAnchor,
@@ -51,13 +52,13 @@ describe("seedsNearAnchor", () => {
   });
 });
 
-describe("approxEnclosedAreaSqM", () => {
+describe("ringAreaSqM (loop degeneracy check)", () => {
   it("is ~0 for a straight there-and-back and large for a square", () => {
     const backAndForth = [pt(0, 0), pt(100, 0), pt(200, 0), pt(100, 0), pt(0, 0)];
-    expect(approxEnclosedAreaSqM(backAndForth)).toBeLessThan(50);
+    expect(ringAreaSqM(backAndForth)).toBeLessThan(50);
 
     const square = [pt(0, 0), pt(200, 0), pt(200, 200), pt(0, 200)];
-    expect(approxEnclosedAreaSqM(square)).toBeGreaterThan(35_000);
+    expect(ringAreaSqM(square)).toBeGreaterThan(35_000);
   });
 });
 
@@ -103,10 +104,7 @@ describe("dedupeCandidates", () => {
     const graph = buildSyntheticGraph(straightSpec(10, 100));
     // Every interior node seeds the same ~800 m line in both directions.
     const seeds = [...graph.nodes.keys()];
-    const raw = findStraightCandidates(graph, seeds, pt(0, 0), {
-      targetMeters: 800,
-      toleranceMeters: 64,
-    });
+    const raw = findStraightCandidates(graph, seeds, pt(0, 0), straightOpts(800, 64));
     // Despite many seeds, the single street yields exactly one candidate.
     expect(raw).toHaveLength(1);
     expect(dedupeCandidates(raw)).toHaveLength(1);
