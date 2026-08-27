@@ -252,6 +252,13 @@ Decisions:
 - **`RouteComplexity`** keeps the raw counts and adds `meanTurnSeverityDeg` and
   `tightestFeatureSpacingMeters` (features bunched together are worse than the
   same count spread out) plus the provisional composite.
+- **Recovery** (`docs/recovery-model.md`) — modelled, not scored yet.
+  `WorkoutStep.recovery?: RecoverySpec` (canonical); `translateWorkout` produces
+  `SpatialRequirements.recovery: RecoveryRequirement` (time recovery →
+  `needsContinuousSpaceMeters` via an assumed jog pace, flagged an estimate) and
+  `cohesiveVenue`. Time-based *reps* get an estimated length (`lengthIsEstimate`).
+  `RouteCandidate.recoveryHeadroomMeters` is the clean space left after one rep.
+  `recovery_support` is a `deferred` scoring dimension (weight 0).
 - **Green space is contextual, not a bias.** `GreenSpace` gains `access`
   (`public | restricted | unknown`); `restricted` spaces are dropped and the
   paths inside them removed at normalisation. `greenSpaceDesirability(kind)`

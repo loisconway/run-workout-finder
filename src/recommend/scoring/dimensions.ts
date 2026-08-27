@@ -19,7 +19,8 @@ export type ScoringDimensionKey =
   | "interruptions"
   | "anchor_proximity"
   | "green_context"
-  | "data_confidence";
+  | "data_confidence"
+  | "recovery_support";
 
 export interface ScoringDimension {
   key: ScoringDimensionKey;
@@ -30,6 +31,11 @@ export interface ScoringDimension {
   inputs: string[];
   /** All dimensions are normalised so a higher sub-score is better. */
   direction: "higher-is-better";
+  /**
+   * When true, the dimension is defined but NOT part of the MVP score — its
+   * weight stays 0 until the core recommendation system is validated.
+   */
+  deferred?: boolean;
 }
 
 export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
@@ -168,15 +174,34 @@ export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
     inputs: ["osm.surfaces (unknown share)", "osm.traffic (unknown share)", "elevation.quality"],
     direction: "higher-is-better",
   },
+  {
+    key: "recovery_support",
+    title: "Recovery support",
+    description:
+      "Whether the venue supports the work → recovery → work cycle without " +
+      "leaving it or crossing a road. A loop scores full (jog on round). An " +
+      "open route scores on recoveryHeadroomMeters vs the recovery's " +
+      "needsContinuousSpaceMeters. An isolated segment whose recovery would " +
+      "cross a busy road scores low. DEFERRED — modelled now, weight stays 0 " +
+      "until the core score is validated (see docs/recovery-model.md).",
+    inputs: [
+      "candidate.recoveryHeadroomMeters",
+      "candidate.type",
+      "requirement.recovery.needsContinuousSpaceMeters",
+      "requirement.cohesiveVenue",
+    ],
+    direction: "higher-is-better",
+    deferred: true,
+  },
 ] as const;
 
 export type ScoringWeights = Record<ScoringDimensionKey, number>;
 
 /**
- * PLACEHOLDER. Every dimension weighted equally. This is NOT a tuned model and
- * must not ship as-is — it exists only so the ranking pipeline can be built and
- * the diagnostic can show a "what if weights were equal" column.
+ * PLACEHOLDER. Non-deferred dimensions weighted equally, deferred ones at 0.
+ * This is NOT a tuned model and must not ship as-is — it exists only so the
+ * ranking pipeline can be built end to end.
  */
 export const PROVISIONAL_EQUAL_WEIGHTS: ScoringWeights = Object.fromEntries(
-  SCORING_DIMENSIONS.map((d) => [d.key, 1]),
+  SCORING_DIMENSIONS.map((d) => [d.key, d.deferred ? 0 : 1]),
 ) as ScoringWeights;

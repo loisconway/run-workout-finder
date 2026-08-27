@@ -385,6 +385,14 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
       regularity,
     }),
     interruption,
+    recoveryHeadroomMeters:
+      type === "loop"
+        ? Math.round(distanceMeters) // keep jogging round — effectively unbounded
+        : Math.max(
+            0,
+            interruption.longestUninterruptedMeters -
+              Math.min(Math.round(distanceMeters), Math.round(args.targetPerRepMeters)),
+          ),
     turnCount,
     crossingCount: junctionEdges.filter((e) => e.isCrossing).length,
     junctionCount: junctions,

@@ -17,11 +17,31 @@ export type StepTarget =
   | { mode: "distance"; distanceMeters: number }
   | { mode: "time"; durationSeconds: number };
 
+/** Effort during recovery. Affects how much runnable space the venue needs. */
+export type RecoveryEffort = "jog" | "walk" | "static";
+
+/**
+ * The recovery that follows each rep of a work step. Time or distance based.
+ * `static` means the runner stops (e.g. rest between hill reps) and needs no
+ * extra runnable space.
+ */
+export interface RecoverySpec {
+  target: StepTarget;
+  /** Default "jog". */
+  effort?: RecoveryEffort;
+}
+
 export interface WorkoutStep {
   kind: WorkoutStepKind;
   target: StepTarget;
   /** Number of times this step repeats. 1 for a plain step. */
   repeat: number;
+  /**
+   * Recovery after each rep of this step (interval / tempo work). Canonical
+   * form; a legacy sibling `recovery` step is also understood by
+   * `resolveRecovery`.
+   */
+  recovery?: RecoverySpec;
   /** Optional pace guidance, seconds per kilometre. */
   paceSecPerKm?: { min?: number; max?: number };
   note?: string;
@@ -66,4 +86,18 @@ export function drivingStep(workout: Workout): WorkoutStep | undefined {
     (s) => s.kind === "tempo" || s.kind === "steady",
   );
   return continuous[0];
+}
+
+/**
+ * Recovery for the driving step: its own `recovery` field, else a legacy
+ * sibling `recovery` step in the workout (assumed to be a jog).
+ */
+export function resolveRecovery(
+  workout: Workout,
+  driver: WorkoutStep | undefined,
+): RecoverySpec | undefined {
+  if (driver?.recovery) return driver.recovery;
+  const sibling = workout.steps.find((s) => s.kind === "recovery");
+  if (sibling) return { target: sibling.target, effort: "jog" };
+  return undefined;
 }

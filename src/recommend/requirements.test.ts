@@ -58,3 +58,81 @@ describe("translateWorkout", () => {
     expect(req.primarySegment!.acceptableTypes[0]).toBe("loop");
   });
 });
+
+// --- recovery -----------------------------------------------------------
+
+function intervalWorkout(
+  repMeters: number,
+  repeat: number,
+  recovery: Workout["steps"][number]["recovery"],
+): Workout {
+  return {
+    source: "structured",
+    steps: [{ kind: "interval", target: { mode: "distance", distanceMeters: repMeters }, repeat, recovery }],
+  };
+}
+
+describe("translateWorkout — recovery", () => {
+  it("A. 5×800, 1 min recovery → estimated recovery space, is an estimate", () => {
+    const req = translateWorkout(
+      intervalWorkout(800, 5, { target: { mode: "time", durationSeconds: 60 } }),
+      { anchor },
+    );
+    expect(req.recovery!.source).toBe("time");
+    expect(req.recovery!.distanceIsEstimate).toBe(true);
+    expect(req.recovery!.durationSeconds).toBe(60);
+    // 60 s at ~7:00/km ≈ 140 m.
+    expect(req.recovery!.needsContinuousSpaceMeters).toBeGreaterThan(100);
+    expect(req.recovery!.needsContinuousSpaceMeters).toBeLessThan(200);
+    expect(req.cohesiveVenue).toBe(true);
+  });
+
+  it("B. 5×800, 200 m recovery → explicit, not an estimate", () => {
+    const req = translateWorkout(
+      intervalWorkout(800, 5, { target: { mode: "distance", distanceMeters: 200 } }),
+      { anchor },
+    );
+    expect(req.recovery!.source).toBe("distance");
+    expect(req.recovery!.distanceIsEstimate).toBe(false);
+    expect(req.recovery!.needsContinuousSpaceMeters).toBe(200);
+  });
+
+  it("a static recovery needs no extra runnable space", () => {
+    const req = translateWorkout(
+      intervalWorkout(400, 8, { target: { mode: "time", durationSeconds: 90 }, effort: "static" }),
+      { anchor },
+    );
+    expect(req.recovery!.needsContinuousSpaceMeters).toBe(0);
+  });
+
+  it("E. 20 min tempo → no recovery, not a cohesive-venue session", () => {
+    const req = translateWorkout(
+      {
+        source: "structured",
+        steps: [{ kind: "tempo", target: { mode: "time", durationSeconds: 1200 }, repeat: 1 }],
+      },
+      { anchor },
+    );
+    expect(req.recovery).toBeUndefined();
+    expect(req.cohesiveVenue).toBe(false);
+  });
+
+  it("F. 10×1 min hard / 1 min easy → estimated rep length flagged, recovery present", () => {
+    const fartlek: Workout = {
+      source: "structured",
+      steps: [
+        {
+          kind: "interval",
+          target: { mode: "time", durationSeconds: 60 },
+          repeat: 10,
+          recovery: { target: { mode: "time", durationSeconds: 60 } },
+        },
+      ],
+    };
+    const req = translateWorkout(fartlek, { anchor });
+    expect(req.primarySegment).toBeDefined();
+    expect(req.primarySegment!.lengthIsEstimate).toBe(true);
+    expect(req.primarySegment!.targetLengthMeters).toBeGreaterThan(150);
+    expect(req.recovery!.source).toBe("time");
+  });
+});

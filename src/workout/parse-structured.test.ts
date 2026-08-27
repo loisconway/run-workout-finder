@@ -55,4 +55,36 @@ describe("parseWorkout", () => {
     });
     expect(bad.ok).toBe(false);
   });
+
+  it("parses an embedded recovery on a work step", () => {
+    const r = parseWorkout({
+      steps: [
+        {
+          kind: "interval",
+          target: { mode: "distance", distanceMeters: 800 },
+          repeat: 5,
+          recovery: { target: { mode: "time", durationSeconds: 60 }, effort: "jog" },
+        },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.steps[0]!.recovery).toEqual({
+      target: { mode: "time", durationSeconds: 60 },
+      effort: "jog",
+    });
+  });
+
+  it("rejects an unknown recovery effort", () => {
+    const r = parseWorkout({
+      steps: [
+        {
+          kind: "interval",
+          target: { mode: "distance", distanceMeters: 400 },
+          recovery: { target: { mode: "distance", distanceMeters: 200 }, effort: "sprint" },
+        },
+      ],
+    });
+    expect(r.ok).toBe(false);
+  });
 });

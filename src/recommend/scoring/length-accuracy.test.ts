@@ -6,6 +6,7 @@ import { combineScores } from "./combine";
 
 const requirement: SegmentRequirement = {
   targetLengthMeters: 800,
+  lengthIsEstimate: false,
   toleranceMeters: 60,
   repetitions: 5,
   acceptableTypes: ["straight", "out_and_back", "loop", "repeated_circuit"],

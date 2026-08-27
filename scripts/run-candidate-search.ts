@@ -21,8 +21,10 @@ import type {
   GreenSpace,
   LatLng,
   RouteCandidate,
-  SegmentRequirement,
+  SpatialRequirements,
+  StepTarget,
 } from "@/core";
+import { sessionUnitMeters } from "@/core";
 import { greenSpaceDesirability } from "@/core";
 import { buildGraph } from "@/analysis/graph/build-graph";
 import { findCandidatesDetailed } from "@/analysis/candidates";
@@ -43,13 +45,28 @@ function arg(name: string): string | undefined {
   return i === -1 ? undefined : process.argv[i + 1];
 }
 
-function buildRequirement(targetMeters: number): SegmentRequirement {
+/** Parse `--recovery 60s` / `--recovery 200m` into a StepTarget. Default 60 s. */
+function parseRecoveryArg(raw: string | undefined): StepTarget {
+  const s = raw ?? "60s";
+  const m = s.match(/^(\d+)\s*(s|m)$/);
+  if (!m) throw new Error(`--recovery must be like "60s" or "200m", got "${s}"`);
+  const n = Number(m[1]);
+  return m[2] === "s"
+    ? { mode: "time", durationSeconds: n }
+    : { mode: "distance", distanceMeters: n };
+}
+
+function buildRequirements(targetMeters: number, recovery: StepTarget): SpatialRequirements {
   const parsed = parseWorkout({
     source: "structured",
     steps: [
       { kind: "warmup", target: { mode: "distance", distanceMeters: 2000 }, repeat: 1 },
-      { kind: "interval", target: { mode: "distance", distanceMeters: targetMeters }, repeat: 5 },
-      { kind: "recovery", target: { mode: "distance", distanceMeters: 200 }, repeat: 5 },
+      {
+        kind: "interval",
+        target: { mode: "distance", distanceMeters: targetMeters },
+        repeat: 5,
+        recovery: { target: recovery },
+      },
       { kind: "cooldown", target: { mode: "distance", distanceMeters: 2000 }, repeat: 1 },
     ],
   });
@@ -57,7 +74,7 @@ function buildRequirement(targetMeters: number): SegmentRequirement {
   const anchor: LatLng = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
   const spatial = translateWorkout(parsed.value, { anchor });
   if (!spatial.primarySegment) throw new Error("no primary segment produced");
-  return spatial.primarySegment;
+  return spatial;
 }
 
 interface Row {
@@ -108,6 +125,8 @@ const FIELDS = [
   "longestUninterruptedFraction",
   "interruptionCount",
   "meanUninterruptedMeters",
+  "recoveryHeadroomMeters",
+  "recoverySupport",
   "gradeAvgPercent",
   "gradeBand",
   "gradeUncertaintyPercent",
@@ -144,7 +163,29 @@ function dataConfidence(r: Row): string {
   return misses >= 2 ? "low" : misses === 1 ? "medium" : "high";
 }
 
-function rowValues(r: Row, rank: number): Record<(typeof FIELDS)[number], string | number> {
+/**
+ * DEFERRED signal (recovery_support dimension, weight 0). A loop is always fine
+ * (jog on round). An open route needs headroom ≥ the recovery space; a segment
+ * with a crossing right after the rep is "poor".
+ */
+function recoverySupport(c: RouteCandidate, needMeters: number): string {
+  if (c.type === "loop") return "loop-ok";
+  if (needMeters <= 0) return "n/a";
+  // out-and-back / multi-lap executions build the recovery into the pattern
+  // (jog easy on the line / between laps).
+  if (c.execution.best.kind === "out_and_back" || c.execution.best.kind === "multi_lap") {
+    return c.recoveryHeadroomMeters >= needMeters ? "cycle-ok" : "cycle-tight";
+  }
+  if (c.recoveryHeadroomMeters >= needMeters) return "ok";
+  if (c.recoveryHeadroomMeters >= needMeters * 0.5) return "tight";
+  return "poor";
+}
+
+function rowValues(
+  r: Row,
+  rank: number,
+  recoveryNeed: number,
+): Record<(typeof FIELDS)[number], string | number> {
   const { c } = r;
   const s = c.execution.best;
   return {
@@ -161,6 +202,8 @@ function rowValues(r: Row, rank: number): Record<(typeof FIELDS)[number], string
     longestUninterruptedFraction: c.interruption.longestUninterruptedFraction,
     interruptionCount: c.interruption.interruptionCount,
     meanUninterruptedMeters: c.interruption.meanUninterruptedMeters,
+    recoveryHeadroomMeters: c.recoveryHeadroomMeters,
+    recoverySupport: recoverySupport(c, recoveryNeed),
     gradeAvgPercent: r.grade,
     gradeBand: r.gradeBand,
     gradeUncertaintyPercent: r.gradeUncertainty,
@@ -188,7 +231,7 @@ function rowValues(r: Row, rank: number): Record<(typeof FIELDS)[number], string
 
 // --- outputs -------------------------------------------------------------
 
-function toGeoJSON(rows: Row[], anchor: LatLng, greens: GreenSpace[]) {
+function toGeoJSON(rows: Row[], anchor: LatLng, greens: GreenSpace[], recoveryNeed: number) {
   const nearGreens = greens
     .filter(
       (g) =>
@@ -220,7 +263,7 @@ function toGeoJSON(rows: Row[], anchor: LatLng, greens: GreenSpace[]) {
       },
       ...rows.map((r, i) => ({
         type: "Feature" as const,
-        properties: { role: "candidate", ...rowValues(r, i + 1) },
+        properties: { role: "candidate", ...rowValues(r, i + 1, recoveryNeed) },
         geometry: {
           type: "LineString" as const,
           coordinates: r.c.path.map((p) => [p.lng, p.lat]),
@@ -230,10 +273,10 @@ function toGeoJSON(rows: Row[], anchor: LatLng, greens: GreenSpace[]) {
   };
 }
 
-function toCsv(rows: Row[]): string {
+function toCsv(rows: Row[], recoveryNeed: number): string {
   const header = FIELDS.join(",");
   const lines = rows.map((r, i) => {
-    const v = rowValues(r, i + 1);
+    const v = rowValues(r, i + 1, recoveryNeed);
     return FIELDS.map((f) => v[f]).join(",");
   });
   return [header, ...lines].join("\n") + "\n";
@@ -278,6 +321,7 @@ function viewerHtml(geojson: unknown, anchor: LatLng): string {
       l.bindPopup('<b>#'+p.rank+' · '+p.type+' · '+p.distanceMeters+' m</b><table>'+
         row('execution',p.executionStrategy+' ×'+p.unitRepeats+'  ('+p.repetitionQuality+', dev '+p.deviationMeters+' m, partial '+p.partialMeters+' m)')+
         row('uninterrupted',p.longestUninterruptedMeters+' m ('+Math.round(p.longestUninterruptedFraction*100)+'% of rep) · '+p.interruptionCount+' breaks')+
+        row('recovery',p.recoveryHeadroomMeters+' m headroom · '+p.recoverySupport+' (deferred)')+
         row('grade',p.gradeAvgPercent+'% ± '+p.gradeUncertaintyPercent+' ('+p.gradeBand+'), net '+p.netGradePercent+'%, gain '+p.elevationGainMeters+' m ('+p.elevationQuality+')')+
         row('turns',p.turns+' ('+p.sharpTurns+' sharp, mean '+p.meanTurnSeverityDeg+'°)')+
         row('junctions',p.junctions+' · road-cross '+p.roadCrossings+' +'+p.sideJunctions+' side')+
@@ -307,7 +351,8 @@ function main(): void {
   const network = loadDevNetwork();
   const grid = loadDevElevationGrid();
   const graph = buildGraph(network);
-  const requirement = buildRequirement(targetMeters);
+  const spatial = buildRequirements(targetMeters, parseRecoveryArg(arg("recovery")));
+  const requirement = spatial.primarySegment!;
   const anchor: LatLng = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
 
   const { candidates, diagnostics } = findCandidatesDetailed({
@@ -322,15 +367,26 @@ function main(): void {
     .map((c) => enrich(c, grid));
 
   mkdirSync(OUT_DIR, { recursive: true });
-  const geojson = toGeoJSON(rows, anchor, graph.greenSpaces);
+  const recoveryNeed = spatial.recovery?.needsContinuousSpaceMeters ?? 0;
+  const geojson = toGeoJSON(rows, anchor, graph.greenSpaces, recoveryNeed);
   writeFileSync(join(OUT_DIR, "candidates.geojson"), JSON.stringify(geojson, null, 2) + "\n");
-  writeFileSync(join(OUT_DIR, "candidates.csv"), toCsv(rows));
+  writeFileSync(join(OUT_DIR, "candidates.csv"), toCsv(rows, recoveryNeed));
   writeFileSync(join(OUT_DIR, "viewer.html"), viewerHtml(geojson, anchor));
 
   // --- console diagnostic ---------------------------------------------
   const lens = rows.map((r) => r.c.distanceMeters);
+  const rec = spatial.recovery;
+  const sessionUnit = sessionUnitMeters(spatial);
   console.log(`\n=== Candidate diagnostics — ${DEV_LOCATION.label} ===`);
   console.log(`anchor ${anchor.lat}, ${anchor.lng}   interval target ${targetMeters} m   reps ${requirement.repetitions}`);
+  console.log(
+    `recovery: ${
+      rec
+        ? `${rec.source} · needs ~${rec.needsContinuousSpaceMeters} m continuous space${rec.distanceIsEstimate ? " (estimate)" : ""}`
+        : "none"
+    }   cohesive-venue: ${spatial.cohesiveVenue}` +
+      (sessionUnit ? `   session unit (rep+recovery): ~${sessionUnit} m` : ""),
+  );
   console.log(`graph: ${graph.nodes.size} nodes / ${graph.edges.size} directed edges / ${graph.greenSpaces.length} green spaces`);
   console.log(`elevation grid: ${grid.rows}×${grid.cols} @ ~${grid.spacingMeters} m (${grid.source})`);
   console.log(`raw: straight ${diagnostics.raw.straight}, out_and_back ${diagnostics.raw.out_and_back}, loop ${diagnostics.raw.loop}`);
@@ -352,6 +408,9 @@ function main(): void {
     );
     console.log(
       `      uninterrupted: ${it.longestUninterruptedMeters} m longest (${Math.round(it.longestUninterruptedFraction * 100)}% of rep) · ${it.interruptionCount} breaks · mean ${it.meanUninterruptedMeters} m`,
+    );
+    console.log(
+      `      recovery: headroom ${c.recoveryHeadroomMeters} m · support ${recoverySupport(c, rec?.needsContinuousSpaceMeters ?? 0)} [deferred signal]`,
     );
     console.log(
       `      elevation: ${r.gradeBand} (avg |grade| ${r.grade}% ± ${r.gradeUncertainty}, net ${r.netGradePercent >= 0 ? "+" : ""}${r.netGradePercent}%, gain ${r.gainMeters} m, ${r.elevQuality})`,

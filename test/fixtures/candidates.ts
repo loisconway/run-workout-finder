@@ -99,6 +99,7 @@ export function makeCandidate(over: Partial<RouteCandidate> = {}): RouteCandidat
       meanUninterruptedMeters: 800,
       longestUninterruptedFraction: 1,
     },
+    recoveryHeadroomMeters: 0,
     turnCount: 0,
     crossingCount: 0,
     junctionCount: 0,

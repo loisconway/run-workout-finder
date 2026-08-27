@@ -10,6 +10,11 @@ import type { RouteCandidate, RouteType } from "./candidate";
 export interface SegmentRequirement {
   /** Length of one rep, metres. */
   targetLengthMeters: number;
+  /**
+   * True when `targetLengthMeters` is estimated from an assumed pace (a
+   * time-based rep, e.g. "1 min hard"). Downstream should not over-trust it.
+   */
+  lengthIsEstimate: boolean;
   /** Acceptable spread around the target, metres (e.g. ±60 m for an 800). */
   toleranceMeters: number;
   /** How many reps back to back. */
@@ -26,15 +31,62 @@ export interface SegmentRequirement {
   prioritiseRepeatability: boolean;
 }
 
+/**
+ * The spatial ask that recovery imposes on the venue. Recovery does NOT need
+ * its own measured route — the abstraction is a *recovery-compatible venue*:
+ * somewhere the runner can complete the work → recovery → work cycle without
+ * leaving the venue or crossing a road.
+ *
+ * MODELLED NOW, deliberately not a major scoring dimension yet.
+ */
+export interface RecoveryRequirement {
+  /** How the recovery was specified. */
+  source: "distance" | "time";
+  /** Explicit for distance; an estimate for time. Metres. */
+  approxDistanceMeters: number;
+  /** True when `approxDistanceMeters` is an estimate (time-based). */
+  distanceIsEstimate: boolean;
+  /** Raw duration, present for time-based recovery. */
+  durationSeconds?: number;
+  effort: "jog" | "walk" | "static";
+  /**
+   * Continuous runnable space the venue should provide for one recovery,
+   * *beyond* the rep itself, without navigation or a road crossing. 0 for a
+   * `static` rest.
+   */
+  needsContinuousSpaceMeters: number;
+}
+
 export interface SpatialRequirements {
   anchor: LatLng;
   /** How far from the anchor we're willing to look, metres. */
   searchRadiusMeters: number;
   /** The demanding step that dictates the venue, if any. */
   primarySegment?: SegmentRequirement;
+  /** Recovery between reps, if the workout has any. */
+  recovery?: RecoveryRequirement;
+  /**
+   * The runner wants to complete the whole session in one place without
+   * re-navigating between reps. True for any repeated workout. Nudges the
+   * engine toward loops / long clear stretches over isolated segments.
+   */
+  cohesiveVenue: boolean;
   /** Continuous easy running needed before/after, metres (0 if none). */
   warmupMeters: number;
   cooldownMeters: number;
+}
+
+/**
+ * The continuous runnable space one work → recovery cycle ideally uses without
+ * navigation: rep length + recovery space. Undefined when there is no recovery.
+ * The recommendation engine will (later) compare this to a candidate's
+ * `longestUninterruptedMeters` / loop continuation.
+ */
+export function sessionUnitMeters(
+  req: SpatialRequirements,
+): number | undefined {
+  if (!req.primarySegment || !req.recovery) return undefined;
+  return req.primarySegment.targetLengthMeters + req.recovery.needsContinuousSpaceMeters;
 }
 
 // --- Scoring --------------------------------------------------------------

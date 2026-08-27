@@ -12,6 +12,7 @@ import { findCandidates, findCandidatesDetailed } from "./find-candidates";
 
 const requirement: SegmentRequirement = {
   targetLengthMeters: 800,
+  lengthIsEstimate: false,
   toleranceMeters: 64,
   repetitions: 5,
   acceptableTypes: ["straight", "out_and_back", "loop", "repeated_circuit"],

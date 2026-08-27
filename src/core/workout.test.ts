@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Workout,
   drivingStep,
+  resolveRecovery,
   workoutDistanceMeters,
 } from "./workout";
 
@@ -42,5 +43,42 @@ describe("drivingStep", () => {
       ],
     };
     expect(drivingStep(w)?.kind).toBe("tempo");
+  });
+});
+
+describe("resolveRecovery", () => {
+  it("prefers the driving step's own recovery field", () => {
+    const w: Workout = {
+      source: "structured",
+      steps: [
+        {
+          kind: "interval",
+          target: { mode: "distance", distanceMeters: 800 },
+          repeat: 5,
+          recovery: { target: { mode: "time", durationSeconds: 60 } },
+        },
+      ],
+    };
+    expect(resolveRecovery(w, drivingStep(w))).toEqual({
+      target: { mode: "time", durationSeconds: 60 },
+    });
+  });
+
+  it("falls back to a legacy sibling recovery step (as a jog)", () => {
+    const w: Workout = {
+      source: "structured",
+      steps: [
+        { kind: "interval", target: { mode: "distance", distanceMeters: 800 }, repeat: 5 },
+        { kind: "recovery", target: { mode: "distance", distanceMeters: 200 }, repeat: 5 },
+      ],
+    };
+    expect(resolveRecovery(w, drivingStep(w))).toEqual({
+      target: { mode: "distance", distanceMeters: 200 },
+      effort: "jog",
+    });
+  });
+
+  it("is undefined when there is no recovery", () => {
+    expect(resolveRecovery(intervalWorkout, drivingStep(intervalWorkout))).toBeUndefined();
   });
 });

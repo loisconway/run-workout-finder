@@ -1,4 +1,5 @@
 import {
+  type RecoverySpec,
   type Result,
   type StepTarget,
   type Workout,
@@ -31,8 +32,27 @@ interface RawStep {
   kind?: unknown;
   target?: unknown;
   repeat?: unknown;
+  recovery?: unknown;
   paceSecPerKm?: unknown;
   note?: unknown;
+}
+
+const RECOVERY_EFFORTS = ["jog", "walk", "static"] as const;
+
+function parseRecovery(raw: unknown, path: string): Result<RecoverySpec | undefined> {
+  if (raw === undefined) return ok(undefined);
+  if (typeof raw !== "object" || raw === null) return fail(`${path}.recovery must be an object`);
+  const r = raw as Record<string, unknown>;
+  const target = parseTarget(r["target"], `${path}.recovery`);
+  if (!target.ok) return target;
+  let effort: RecoverySpec["effort"];
+  if (r["effort"] !== undefined) {
+    if (!RECOVERY_EFFORTS.includes(r["effort"] as (typeof RECOVERY_EFFORTS)[number])) {
+      return fail(`${path}.recovery.effort must be one of: ${RECOVERY_EFFORTS.join(", ")}`);
+    }
+    effort = r["effort"] as RecoverySpec["effort"];
+  }
+  return ok({ target: target.value, ...(effort ? { effort } : {}) });
 }
 
 interface RawWorkout {
@@ -108,6 +128,9 @@ function parseStep(raw: RawStep, index: number): Result<WorkoutStep> {
   const pace = parsePace(raw.paceSecPerKm, path);
   if (!pace.ok) return pace;
 
+  const recovery = parseRecovery(raw.recovery, path);
+  if (!recovery.ok) return recovery;
+
   if (raw.note !== undefined && typeof raw.note !== "string") {
     return fail(`${path}.note must be a string`);
   }
@@ -116,6 +139,7 @@ function parseStep(raw: RawStep, index: number): Result<WorkoutStep> {
     kind: raw.kind as WorkoutStepKind,
     target: target.value,
     repeat,
+    ...(recovery.value ? { recovery: recovery.value } : {}),
     ...(pace.value ? { paceSecPerKm: pace.value } : {}),
     ...(raw.note !== undefined ? { note: raw.note } : {}),
   });

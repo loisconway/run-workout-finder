@@ -95,6 +95,16 @@ export interface RouteCandidate {
   /** Longest stretch of one rep with no meaningful interruption (approximate). */
   interruption: InterruptionProfile;
 
+  /**
+   * Clean runnable space available for a recovery jog *after* one rep, without
+   * a road crossing. For a loop the runner simply keeps going round, so this is
+   * effectively unbounded and reported as the loop distance. For open routes it
+   * is `longestUninterruptedMeters − repDistance` (0 if the rep already uses
+   * all the clean space). The recommendation engine compares this to
+   * `RecoveryRequirement.needsContinuousSpaceMeters` — later.
+   */
+  recoveryHeadroomMeters: number;
+
   // --- geometric quality signals (inputs to scoring) ---
   /** Number of turns sharper than ~45° along one repetition. */
   turnCount: number;
