@@ -1,0 +1,71 @@
+import type { BBox, LatLng, Path } from "./geo";
+
+/**
+ * The *normalised geographic network* — our own representation of the runnable
+ * ground near a location, derived from OSM but independent of it. Nothing above
+ * the geo/ layer should ever see a raw OSM tag.
+ */
+
+/** How suitable a way is for running, from what the data tells us. */
+export type Runnability =
+  | "good" // dedicated path, quiet residential, park track
+  | "ok" // usable but not ideal (busier street with footway)
+  | "poor" // runnable but unpleasant/unsafe-ish
+  | "disallowed"; // explicit foot=no / access=private / motorway
+
+/**
+ * Surface quality. `unknown` is a first-class value and must NOT be treated as
+ * bad — most of the world's paths simply have no `surface` tag.
+ */
+export type SurfaceQuality = "paved" | "firm-unpaved" | "loose" | "unknown";
+
+/** Approximate exposure to motor traffic. `unknown` again means unknown. */
+export type TrafficExposure = "none" | "low" | "medium" | "high" | "unknown";
+
+/**
+ * Access as known from explicit tags. `allowed` and `unknown` are both fine to
+ * route on; `no` means we have positive evidence pedestrians are excluded and
+ * we must never recommend it.
+ */
+export type PedestrianAccess = "allowed" | "unknown" | "no";
+
+export interface NetworkNode {
+  /** Stable id, derived from the source (e.g. `osm:node:123`). */
+  id: string;
+  at: LatLng;
+}
+
+export interface NetworkEdge {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  /** Full geometry including intermediate shape points, from → to. */
+  geometry: Path;
+  lengthMeters: number;
+  /** Whether the underlying way is one-directional for running (rare; mostly false). */
+  oneway: boolean;
+
+  // --- classification (already normalised from source tags) ---
+  runnability: Runnability;
+  surface: SurfaceQuality;
+  traffic: TrafficExposure;
+  access: PedestrianAccess;
+  /** Street lighting, when known. */
+  lit?: boolean;
+  /** True where the edge represents a road crossing (penalises repeatability). */
+  isCrossing: boolean;
+  /** Human-facing name of the underlying way, if any. */
+  name?: string;
+}
+
+export interface RunNetwork {
+  /** The area this network was built for. */
+  bbox: BBox;
+  nodes: NetworkNode[];
+  edges: NetworkEdge[];
+  /** Provenance. */
+  source: string; // e.g. "overpass:overpass-api.de"
+  attribution: string; // always includes OSM attribution
+  /** When the underlying data was fetched (epoch ms). */
+  fetchedAt: number;
+}

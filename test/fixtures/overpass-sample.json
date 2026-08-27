@@ -1,0 +1,38 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API (fixture)",
+  "elements": [
+    {
+      "type": "way",
+      "id": 1001,
+      "nodes": [1, 2, 3],
+      "geometry": [
+        { "lat": 52.2000, "lon": 0.1000 },
+        { "lat": 52.2010, "lon": 0.1000 },
+        { "lat": 52.2020, "lon": 0.1000 }
+      ],
+      "tags": { "highway": "footway", "surface": "asphalt", "name": "Riverside Path" }
+    },
+    {
+      "type": "way",
+      "id": 1002,
+      "nodes": [2, 4, 5],
+      "geometry": [
+        { "lat": 52.2010, "lon": 0.1000 },
+        { "lat": 52.2010, "lon": 0.1015 },
+        { "lat": 52.2010, "lon": 0.1030 }
+      ],
+      "tags": { "highway": "residential", "name": "Mill Lane" }
+    },
+    {
+      "type": "way",
+      "id": 1003,
+      "nodes": [6, 7],
+      "geometry": [
+        { "lat": 52.1990, "lon": 0.0990 },
+        { "lat": 52.1990, "lon": 0.1010 }
+      ],
+      "tags": { "highway": "footway", "foot": "no" }
+    }
+  ]
+}

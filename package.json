@@ -1,0 +1,35 @@
+{
+  "name": "run-workout-finder",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Finds suitable places to run structured workouts, using OpenStreetMap data. No Strava dependency.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "dev:candidates": "tsx scripts/run-candidate-search.ts",
+    "dev:build-fixture": "tsx scripts/build-real-fixture.ts"
+  },
+  "dependencies": {
+    "next": "15.5.24",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "3.3.1",
+    "@eslint/js": "9.39.5",
+    "@types/node": "20.17.16",
+    "@types/react": "19.0.8",
+    "@types/react-dom": "19.0.3",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.24",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3",
+    "vitest": "3.2.7"
+  }
+}
