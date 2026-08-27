@@ -8,6 +8,8 @@ import {
   haversineMeters,
   isClosedPath,
   pathLengthMeters,
+  pointInRing,
+  ringAreaSqM,
 } from "./geo";
 
 describe("haversineMeters", () => {
@@ -75,5 +77,34 @@ describe("bbox helpers", () => {
     const inner = bboxAround({ lat: 52.2, lng: 0.1 }, 500);
     expect(bboxCovers(outer, inner)).toBe(true);
     expect(bboxCovers(inner, outer)).toBe(false);
+  });
+});
+
+describe("pointInRing", () => {
+  const square = [
+    { lat: 0, lng: 0 },
+    { lat: 0, lng: 1 },
+    { lat: 1, lng: 1 },
+    { lat: 1, lng: 0 },
+  ];
+  it("is true inside, false outside", () => {
+    expect(pointInRing({ lat: 0.5, lng: 0.5 }, square)).toBe(true);
+    expect(pointInRing({ lat: 1.5, lng: 0.5 }, square)).toBe(false);
+    expect(pointInRing({ lat: 0.5, lng: -0.1 }, square)).toBe(false);
+  });
+});
+
+describe("ringAreaSqM", () => {
+  it("approximates a small rectangle's area", () => {
+    // ~200 m (N-S) x ~200 m (E-W) near London.
+    const d = 200 / 111_132;
+    const ring = [
+      { lat: 51.5, lng: -0.1 },
+      { lat: 51.5, lng: -0.1 + 200 / (111_320 * Math.cos((51.5 * Math.PI) / 180)) },
+      { lat: 51.5 + d, lng: -0.1 + 200 / (111_320 * Math.cos((51.5 * Math.PI) / 180)) },
+      { lat: 51.5 + d, lng: -0.1 },
+    ];
+    expect(ringAreaSqM(ring)).toBeGreaterThan(38_000);
+    expect(ringAreaSqM(ring)).toBeLessThan(42_000);
   });
 });

@@ -5,6 +5,7 @@ import { buildGraph } from "./build-graph";
 function net(): RunNetwork {
   return {
     bbox: { south: 0, west: 0, north: 1, east: 1 },
+    greenSpaces: [],
     source: "test",
     attribution: "© OpenStreetMap contributors",
     fetchedAt: 0,

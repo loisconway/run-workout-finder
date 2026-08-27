@@ -70,6 +70,50 @@ export function pathLengthMeters(path: Path): number {
   return total;
 }
 
+/**
+ * Approximate area of a polygon ring, square metres, via a local
+ * equirectangular projection about the ring's first vertex. The ring may be
+ * open (first point not repeated) or closed.
+ */
+export function ringAreaSqM(ring: Path): number {
+  if (ring.length < 3) return 0;
+  const lat0 = toRadians(ring[0]!.lat);
+  const mPerDegLat = 111_132;
+  const mPerDegLng = 111_320 * Math.cos(lat0);
+  const xy = ring.map((p) => ({
+    x: (p.lng - ring[0]!.lng) * mPerDegLng,
+    y: (p.lat - ring[0]!.lat) * mPerDegLat,
+  }));
+  let area = 0;
+  for (let i = 0; i < xy.length; i++) {
+    const a = xy[i]!;
+    const b = xy[(i + 1) % xy.length]!;
+    area += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(area) / 2;
+}
+
+/**
+ * Ray-casting point-in-polygon for one ring, in the lon/lat plane (accurate
+ * enough at city scale). Points exactly on an edge are not guaranteed either
+ * way — fine for "is this path inside the park".
+ */
+export function pointInRing(p: LatLng, ring: Path): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    const straddles = a.lat > p.lat !== b.lat > p.lat;
+    if (
+      straddles &&
+      p.lng < ((b.lng - a.lng) * (p.lat - a.lat)) / (b.lat - a.lat) + a.lng
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /** True when a path's endpoints are within `toleranceM` of each other. */
 export function isClosedPath(path: Path, toleranceM = 25): boolean {
   if (path.length < 3) return false;

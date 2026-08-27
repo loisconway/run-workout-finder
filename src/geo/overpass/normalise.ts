@@ -1,5 +1,6 @@
 import {
   type BBox,
+  type GreenSpace,
   type LatLng,
   type NetworkEdge,
   type NetworkNode,
@@ -7,10 +8,13 @@ import {
   type RunNetwork,
   OSM_ATTRIBUTION,
   appError,
+  bboxContains,
   err,
   ok,
   pathLengthMeters,
+  pointInRing,
 } from "@/core";
+import { extractGreenSpaces } from "./green-space";
 import {
   classifyAccess,
   classifyLit,
@@ -44,6 +48,29 @@ function nodeId(osmNodeId: number): string {
   return `osm:node:${osmNodeId}`;
 }
 
+function midpoint(path: LatLng[]): LatLng {
+  return path[Math.floor(path.length / 2)]!;
+}
+
+/**
+ * Which green space contains `point`, if any. Prefers the smallest (most
+ * specific) when several overlap. bbox-rejects first — cheap for the common
+ * "not in any park" case.
+ */
+function greenSpaceAt(point: LatLng, spaces: GreenSpace[]): string | undefined {
+  let bestId: string | undefined;
+  let bestArea = Infinity;
+  for (const space of spaces) {
+    if (!bboxContains(space.bbox, point)) continue;
+    if (!space.rings.some((ring) => pointInRing(point, ring))) continue;
+    if (space.areaSqM < bestArea) {
+      bestArea = space.areaSqM;
+      bestId = space.id;
+    }
+  }
+  return bestId;
+}
+
 export function normaliseOverpass(
   raw: unknown,
   bbox: BBox,
@@ -56,8 +83,11 @@ export function normaliseOverpass(
     (e): e is OverpassWay =>
       e.type === "way" &&
       Array.isArray((e as OverpassWay).nodes) &&
-      Array.isArray((e as OverpassWay).geometry),
+      Array.isArray((e as OverpassWay).geometry) &&
+      Boolean((e as OverpassWay).tags?.["highway"]),
   );
+
+  const greenSpaces = extractGreenSpaces(raw);
 
   // Pass 1: how many ways touch each node? Endpoints and shared nodes are the
   // split points that define graph topology.
@@ -123,6 +153,8 @@ export function normaliseOverpass(
         nodes.set(toId, { id: toId, at: path[path.length - 1]! });
       }
 
+      const greenSpaceId = greenSpaceAt(midpoint(path), greenSpaces);
+
       edges.push({
         id: `osm:way:${way.id}:${segStart}`,
         fromNodeId: fromId,
@@ -138,6 +170,7 @@ export function normaliseOverpass(
         ...(lit === undefined ? {} : { lit }),
         isCrossing: crossing,
         ...(name === undefined ? {} : { name }),
+        ...(greenSpaceId === undefined ? {} : { greenSpaceId }),
       });
 
       segStart = i;
@@ -148,6 +181,7 @@ export function normaliseOverpass(
     bbox,
     nodes: [...nodes.values()],
     edges,
+    greenSpaces,
     source,
     attribution: OSM_ATTRIBUTION,
     fetchedAt: Date.now(),

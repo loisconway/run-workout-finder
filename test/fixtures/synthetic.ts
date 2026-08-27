@@ -1,15 +1,18 @@
 import type {
+  GreenSpace,
+  GreenSpaceKind,
   LatLng,
   NetworkEdge,
   NetworkNode,
   PedestrianAccess,
+  Path,
   RunNetwork,
   Runnability,
   SurfaceQuality,
   TrafficExposure,
   WayKind,
 } from "@/core";
-import { pathLengthMeters } from "@/core";
+import { bboxContains, pathLengthMeters, pointInRing, ringAreaSqM } from "@/core";
 import { buildGraph } from "@/analysis/graph/build-graph";
 
 /**
@@ -46,9 +49,39 @@ export interface EdgeSpec {
   lit?: boolean;
 }
 
+export interface GreenSpaceSpec {
+  id?: string;
+  name?: string;
+  kind?: GreenSpaceKind;
+  /** Outer ring as metre coords (use `pt`). */
+  ring: Path;
+}
+
 export interface NetworkSpec {
   nodes: Record<string, LatLng>;
   edges: EdgeSpec[];
+  greenSpaces?: GreenSpaceSpec[];
+}
+
+function toGreenSpace(spec: GreenSpaceSpec, i: number): GreenSpace {
+  let south = Infinity;
+  let west = Infinity;
+  let north = -Infinity;
+  let east = -Infinity;
+  for (const p of spec.ring) {
+    south = Math.min(south, p.lat);
+    north = Math.max(north, p.lat);
+    west = Math.min(west, p.lng);
+    east = Math.max(east, p.lng);
+  }
+  return {
+    id: spec.id ?? `green:${i}`,
+    ...(spec.name ? { name: spec.name } : {}),
+    kind: spec.kind ?? "park",
+    rings: [spec.ring],
+    bbox: { south, west, north, east },
+    areaSqM: Math.round(ringAreaSqM(spec.ring)),
+  };
 }
 
 export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
@@ -57,12 +90,20 @@ export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
     at,
   }));
 
+  const greenSpaces = (spec.greenSpaces ?? []).map(toGreenSpace);
+  const greenSpaceAt = (p: LatLng): string | undefined =>
+    greenSpaces.find(
+      (g) => bboxContains(g.bbox, p) && g.rings.some((r) => pointInRing(p, r)),
+    )?.id;
+
   const edges: NetworkEdge[] = spec.edges.map((e, i) => {
     const geometry = [
       spec.nodes[e.from]!,
       ...(e.via ?? []),
       spec.nodes[e.to]!,
     ];
+    const mid = geometry[Math.floor(geometry.length / 2)]!;
+    const greenSpaceId = greenSpaceAt(mid);
     return {
       id: `e${i}`,
       fromNodeId: e.from,
@@ -78,6 +119,7 @@ export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
       isCrossing: e.isCrossing ?? false,
       ...(e.lit === undefined ? {} : { lit: e.lit }),
       ...(e.name === undefined ? {} : { name: e.name }),
+      ...(greenSpaceId === undefined ? {} : { greenSpaceId }),
     };
   });
 
@@ -85,6 +127,7 @@ export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
     bbox: { south: 51.49, west: -0.11, north: 51.51, east: -0.09 },
     nodes,
     edges,
+    greenSpaces,
     source: "synthetic",
     attribution: "© OpenStreetMap contributors",
     fetchedAt: 0,

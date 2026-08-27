@@ -13,7 +13,7 @@ import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bboxAround, bboxContains } from "@/core";
-import { buildRunnableWaysQuery } from "@/geo/overpass/overpass-query";
+import { buildNetworkQuery } from "@/geo/overpass/overpass-query";
 import { normaliseOverpass } from "@/geo/overpass/normalise";
 import { DEV_LOCATION } from "../test/fixtures/real/dev-location";
 
@@ -28,7 +28,7 @@ const USER_AGENT =
 async function main(): Promise<void> {
   const { lat, lng, radiusMeters, slug, label } = DEV_LOCATION;
   const bbox = bboxAround({ lat, lng }, radiusMeters);
-  const ql = buildRunnableWaysQuery(bbox, 90);
+  const ql = buildNetworkQuery(bbox, 90);
 
   const rawArgIndex = process.argv.indexOf("--raw");
   let raw: unknown;
@@ -73,15 +73,34 @@ async function main(): Promise<void> {
   }
   network.nodes = network.nodes.filter((n) => referenced.has(n.id));
 
-  // Round coordinates to ~0.1 m — well beyond what running routes need — and
-  // clip to the circle so the committed fixture stays lean.
+  // Drop green spaces that don't touch the clip box.
+  network.greenSpaces = network.greenSpaces.filter(
+    (g) =>
+      g.bbox.west <= bbox.east &&
+      g.bbox.east >= bbox.west &&
+      g.bbox.south <= bbox.north &&
+      g.bbox.north >= bbox.south,
+  );
+
+  // Round coordinates — well beyond what running routes need — to keep the
+  // committed fixture lean. Edge geometry to ~0.1 m, green rings to ~1 m.
   const r6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+  const r5 = (n: number): number => Math.round(n * 1e5) / 1e5;
   for (const node of network.nodes) {
     node.at = { lat: r6(node.at.lat), lng: r6(node.at.lng) };
   }
   for (const edge of network.edges) {
     edge.geometry = edge.geometry.map((p) => ({ lat: r6(p.lat), lng: r6(p.lng) }));
     edge.lengthMeters = Math.round(edge.lengthMeters * 100) / 100;
+  }
+  for (const g of network.greenSpaces) {
+    g.rings = g.rings.map((ring) => ring.map((p) => ({ lat: r5(p.lat), lng: r5(p.lng) })));
+    g.bbox = {
+      south: r5(g.bbox.south),
+      west: r5(g.bbox.west),
+      north: r5(g.bbox.north),
+      east: r5(g.bbox.east),
+    };
   }
 
   mkdirSync(OUT_DIR, { recursive: true });
@@ -90,11 +109,17 @@ async function main(): Promise<void> {
 
   const totalKm =
     network.edges.reduce((m, e) => m + e.lengthMeters, 0) / 1000;
+  const namedParks = network.greenSpaces
+    .filter((g) => g.name)
+    .map((g) => g.name)
+    .slice(0, 12);
   console.log(`\n${label}`);
   console.log(`  center           ${lat}, ${lng}  (radius ${radiusMeters} m)`);
   console.log(`  nodes            ${network.nodes.length}`);
   console.log(`  edges            ${network.edges.length}`);
+  console.log(`  green spaces     ${network.greenSpaces.length}`);
   console.log(`  total way length ${totalKm.toFixed(1)} km`);
+  console.log(`  named parks      ${namedParks.join(", ")}`);
   console.log(`  written          ${outFile}`);
 }
 

@@ -48,6 +48,23 @@ describe("normaliseOverpass", () => {
     expect(sourceWays.size).toBeGreaterThanOrEqual(2);
   });
 
+  it("extracts green spaces and tags edges that fall inside one", () => {
+    const r = normaliseOverpass(fixture, bbox, "test");
+    if (!isOk(r)) throw new Error("expected ok");
+    const net = r.value;
+
+    expect(net.greenSpaces.map((g) => g.name)).toContain("Mill Lane Park");
+
+    // way 1002 (Mill Lane) runs through the park; way 1001 does not.
+    const millLane = net.edges.find((e) => e.id.startsWith("osm:way:1002"));
+    const riverside = net.edges.filter((e) => e.id.startsWith("osm:way:1001"));
+    expect(millLane!.greenSpaceId).toBe("osm:way:2001");
+    expect(riverside.every((e) => e.greenSpaceId === undefined)).toBe(true);
+
+    // The park polygon is not itself a runnable edge.
+    expect(net.edges.some((e) => e.id.startsWith("osm:way:2001"))).toBe(false);
+  });
+
   it("always carries OSM attribution", () => {
     const r = normaliseOverpass(fixture, bbox, "test");
     if (!isOk(r)) throw new Error("expected ok");

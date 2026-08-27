@@ -1,9 +1,10 @@
 # Real-neighbourhood test fixture
 
 `*.network.json` here is a **normalised `RunNetwork`** (our own representation —
-no raw OSM tags) built from live OpenStreetMap data via Overpass. It exists so
-candidate-search can be validated against real geography deterministically,
-offline, in CI.
+no raw OSM tags) built from live OpenStreetMap data via Overpass: the runnable
+way network plus the area's green spaces (parks, rec grounds, commons,
+cemeteries, woods). It exists so candidate-search can be validated against real
+geography deterministically, offline, in CI.
 
 ## Developer-provided test location
 

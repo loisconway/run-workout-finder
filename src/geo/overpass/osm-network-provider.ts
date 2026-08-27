@@ -9,7 +9,7 @@ import {
 } from "@/core";
 import { geoTileForBBox } from "@/services/cache/geo-key";
 import { bboxAround } from "@/core";
-import { buildRunnableWaysQuery } from "./overpass-query";
+import { buildNetworkQuery } from "./overpass-query";
 import { normaliseOverpass } from "./normalise";
 
 export interface OsmNetworkProviderOptions {
@@ -40,7 +40,7 @@ export class OsmNetworkProvider implements NetworkProvider {
     // Fetch the whole snapped tile, not just the caller's box, so neighbouring
     // requests reuse it.
     const tileBBox = bboxAround(tile.center, tile.radiusMeters);
-    const ql = buildRunnableWaysQuery(tileBBox, this.opts.overpassTimeoutSeconds);
+    const ql = buildNetworkQuery(tileBBox, this.opts.overpassTimeoutSeconds);
 
     const raw = await this.opts.gateway.query(ql);
     if (!isOk(raw)) return raw;

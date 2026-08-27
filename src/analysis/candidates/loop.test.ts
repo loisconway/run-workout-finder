@@ -100,6 +100,34 @@ describe("findLoopCandidates", () => {
     expect(found[0]!.trafficFree).toBe(true);
   });
 
+  it("prefers a loop that stays inside a park", () => {
+    // A 200 m square loop of paths, fully inside a park; a residential street
+    // grid outside offers same-length block loops too.
+    const spec: NetworkSpec = {
+      nodes: {
+        p0: pt(0, 0), p1: pt(200, 0), p2: pt(200, 200), p3: pt(0, 200),
+        r0: pt(0, -200), r1: pt(200, -200),
+      },
+      edges: [
+        { from: "p0", to: "p1", wayKind: "path" },
+        { from: "p1", to: "p2", wayKind: "path" },
+        { from: "p2", to: "p3", wayKind: "path" },
+        { from: "p3", to: "p0", wayKind: "path" },
+        { from: "p0", to: "r0", wayKind: "residential" },
+        { from: "r0", to: "r1", wayKind: "residential" },
+        { from: "r1", to: "p1", wayKind: "residential" },
+      ],
+      greenSpaces: [
+        { name: "Central Park", ring: [pt(-40, -40), pt(240, -40), pt(240, 240), pt(-40, 240)] },
+      ],
+    };
+    const graph = buildSyntheticGraph(spec);
+    const found = findLoopCandidates(graph, ["p0", "p1", "p2", "p3", "r0", "r1"], pt(0, 0), opts);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found[0]!.greenSpace?.name).toBe("Central Park");
+    expect(found[0]!.greenSpace!.coverage).toBeGreaterThanOrEqual(0.99);
+  });
+
   it("returns nothing for an empty graph", () => {
     const graph = buildSyntheticGraph({ nodes: {}, edges: [] });
     expect(findLoopCandidates(graph, [], pt(0, 0), opts)).toHaveLength(0);

@@ -86,26 +86,22 @@ describe("findCandidates — real neighbourhood fixture", () => {
   const graph = buildGraph(loadDevNetwork());
   const anchor = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
 
-  it("loads a non-trivial real network", () => {
+  const run = findCandidatesDetailed({ graph, requirement, anchor, limit: 40 });
+
+  it("loads a non-trivial real network with green spaces", () => {
     expect(graph.nodes.size).toBeGreaterThan(2000);
     expect(graph.edges.size).toBeGreaterThan(2000);
+    expect(graph.greenSpaces.length).toBeGreaterThan(10);
   });
 
   it("finds usable 800 m candidates in real geography", () => {
-    const { candidates, diagnostics } = findCandidatesDetailed({
-      graph,
-      requirement,
-      anchor,
-      limit: 40,
-    });
+    expect(run.candidates.length).toBeGreaterThan(5);
+    expect(run.diagnostics.raw.straight).toBeGreaterThan(0);
 
-    expect(candidates.length).toBeGreaterThan(5);
-    expect(diagnostics.raw.straight).toBeGreaterThan(0);
-
-    const types = new Set(candidates.map((c) => c.type));
+    const types = new Set(run.candidates.map((c) => c.type));
     expect(types.size).toBeGreaterThanOrEqual(2);
 
-    for (const c of candidates) {
+    for (const c of run.candidates) {
       expect(c.distanceMeters).toBeGreaterThanOrEqual(736);
       expect(c.distanceMeters).toBeLessThanOrEqual(864);
       expect(c.path.length).toBeGreaterThanOrEqual(2);
@@ -118,9 +114,15 @@ describe("findCandidates — real neighbourhood fixture", () => {
     }
   });
 
+  it("finds candidates that stay inside a park near the anchor", () => {
+    const inPark = run.candidates.filter(
+      (c) => c.greenSpace && c.greenSpace.coverage >= 0.9,
+    );
+    expect(inPark.length).toBeGreaterThan(0);
+  });
+
   it("is deterministic on real data", () => {
-    const a = findCandidates({ graph, requirement, anchor, limit: 40 });
-    const b = findCandidates({ graph, requirement, anchor, limit: 40 });
-    expect(a.map((c) => c.id)).toEqual(b.map((c) => c.id));
+    const again = findCandidates({ graph, requirement, anchor, limit: 40 });
+    expect(again.map((c) => c.id)).toEqual(run.candidates.map((c) => c.id));
   });
 });

@@ -95,7 +95,8 @@ function straightRank(c: RouteCandidate): number {
   const s = straightness(c.path);
   return (
     s * 3 +
-    (c.trafficFree ? 1 : 0) -
+    (c.trafficFree ? 1 : 0) +
+    (c.greenSpace && c.greenSpace.coverage > 0.8 ? 1.5 : 0) -
     c.roadCrossingCount * 1.5 -
     c.sideJunctionCount * 0.2 -
     c.turnCount * 0.5 -

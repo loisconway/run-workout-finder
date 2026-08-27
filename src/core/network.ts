@@ -1,4 +1,5 @@
 import type { BBox, LatLng, Path } from "./geo";
+import type { GreenSpace } from "./green";
 
 /**
  * The *normalised geographic network* — our own representation of the runnable
@@ -69,6 +70,8 @@ export interface NetworkEdge {
   isCrossing: boolean;
   /** Human-facing name of the underlying way, if any. */
   name?: string;
+  /** Id of the green space this edge lies within, if any (`GreenSpace.id`). */
+  greenSpaceId?: string;
 }
 
 export interface RunNetwork {
@@ -76,6 +79,8 @@ export interface RunNetwork {
   bbox: BBox;
   nodes: NetworkNode[];
   edges: NetworkEdge[];
+  /** Parks / rec grounds / commons / cemeteries / woods in the area. */
+  greenSpaces: GreenSpace[];
   /** Provenance. */
   source: string; // e.g. "overpass:overpass-api.de"
   attribution: string; // always includes OSM attribution

@@ -97,7 +97,8 @@ export function findOutAndBackCandidates(
 function outAndBackRank(c: RouteCandidate): number {
   // The turnaround is one unavoidable ~180° turn; penalise turns beyond that.
   return (
-    (c.trafficFree ? 1 : 0) -
+    (c.trafficFree ? 1 : 0) +
+    (c.greenSpace && c.greenSpace.coverage > 0.8 ? 1.5 : 0) -
     c.roadCrossingCount * 1.5 -
     c.sideJunctionCount * 0.2 -
     Math.max(0, c.turnCount - 1) * 0.5 -

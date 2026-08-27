@@ -5,6 +5,7 @@ import type {
   SurfaceQuality,
   TrafficExposure,
 } from "./network";
+import type { RouteGreenSpace } from "./green";
 
 /**
  * A candidate is a specific stretch of ground that *could* serve a workout
@@ -73,6 +74,12 @@ export interface RouteCandidate {
 
   /** Distinct OSM-derived attributes along the route (for display + ranking). */
   osm: CandidateOsmSummary;
+
+  /**
+   * The green space the route mostly lies within, if any. A loop with
+   * `coverage` near 1 stays inside the park for its whole length.
+   */
+  greenSpace?: RouteGreenSpace;
 
   // --- geometric quality signals (inputs to scoring) ---
   /** Number of turns sharper than ~45° along one repetition. */

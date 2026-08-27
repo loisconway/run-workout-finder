@@ -15,7 +15,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LatLng, RouteCandidate, SegmentRequirement } from "@/core";
+import type { GreenSpace, LatLng, RouteCandidate, SegmentRequirement } from "@/core";
 import { buildGraph } from "@/analysis/graph/build-graph";
 import {
   findCandidatesDetailed,
@@ -53,6 +53,15 @@ function buildRequirement(targetMeters: number): SegmentRequirement {
 
 function suitabilityNotes(c: RouteCandidate): string[] {
   const notes: string[] = [];
+  if (c.greenSpace) {
+    const pct = Math.round(c.greenSpace.coverage * 100);
+    const where = c.greenSpace.name ?? `a ${c.greenSpace.kind.replace("_", " ")}`;
+    notes.push(
+      pct >= 95
+        ? `stays inside ${where}`
+        : `${pct}% inside ${where}`,
+    );
+  }
   if (c.trafficFree) notes.push("traffic-free — never meets a road");
   if (c.roadCrossingCount > 0) {
     notes.push(`crosses a road ${c.roadCrossingCount}× per rep — interruption risk`);
@@ -76,10 +85,34 @@ function suitabilityNotes(c: RouteCandidate): string[] {
   return notes;
 }
 
-function toGeoJSON(candidates: RouteCandidate[], anchor: LatLng) {
+function greenSpaceFeatures(spaces: GreenSpace[], anchor: LatLng) {
+  // Only the ones near the anchor — keeps the viewer file small.
+  return spaces
+    .filter(
+      (g) =>
+        g.bbox.south - 0.02 <= anchor.lat &&
+        g.bbox.north + 0.02 >= anchor.lat &&
+        g.bbox.west - 0.03 <= anchor.lng &&
+        g.bbox.east + 0.03 >= anchor.lng,
+    )
+    .map((g) => ({
+      type: "Feature" as const,
+      properties: { role: "greenspace", name: g.name ?? "", kind: g.kind },
+      geometry: {
+        type: "Polygon" as const,
+        coordinates: g.rings.map((ring) => [
+          ...ring.map((p) => [p.lng, p.lat]),
+          [ring[0]!.lng, ring[0]!.lat],
+        ]),
+      },
+    }));
+}
+
+function toGeoJSON(candidates: RouteCandidate[], anchor: LatLng, greens: GreenSpace[]) {
   return {
     type: "FeatureCollection" as const,
     features: [
+      ...greenSpaceFeatures(greens, anchor),
       {
         type: "Feature" as const,
         properties: { role: "anchor", label: DEV_LOCATION.label },
@@ -103,6 +136,9 @@ function toGeoJSON(candidates: RouteCandidate[], anchor: LatLng) {
           surfaces: c.osm.surfaces.join(", "),
           traffic: c.osm.traffic.join(", "),
           wayNames: c.osm.wayNames.join(" · "),
+          greenSpace: c.greenSpace
+            ? `${c.greenSpace.name ?? c.greenSpace.kind} (${Math.round(c.greenSpace.coverage * 100)}%)`
+            : "",
           notes: suitabilityNotes(c).join("; "),
         },
         geometry: {
@@ -153,10 +189,14 @@ function viewerHtml(geojson: unknown, anchor: LatLng): string {
       return L.circleMarker(latlng, { radius: 7, color: '#000', fillColor: '#ff0', fillOpacity: 1 });
     },
     style: function (f) {
+      if (f.properties.role === 'greenspace') {
+        return { color: '#2e7d32', weight: 1, fillColor: '#a5d6a7', fillOpacity: 0.35 };
+      }
       return { color: COLOURS[f.properties.routeType] || '#888', weight: 4, opacity: 0.85 };
     },
     onEachFeature: function (f, l) {
       var p = f.properties;
+      if (p.role === 'greenspace') { if (p.name) l.bindPopup('<b>' + p.name + '</b><br>' + p.kind); return; }
       if (p.role === 'anchor') { l.bindPopup('<b>Search anchor</b><br>' + p.label); return; }
       l.bindPopup(
         '<b>#' + p.rank + ' · ' + p.routeType + (p.trafficFree ? ' · traffic-free' : '') + '</b><br>' +
@@ -209,7 +249,7 @@ function main(): void {
     : candidates;
 
   mkdirSync(OUT_DIR, { recursive: true });
-  const geojson = toGeoJSON(shown, anchor);
+  const geojson = toGeoJSON(shown, anchor, graph.greenSpaces);
   writeFileSync(join(OUT_DIR, "candidates.geojson"), JSON.stringify(geojson, null, 2) + "\n");
   writeFileSync(join(OUT_DIR, "viewer.html"), viewerHtml(geojson, anchor));
 
@@ -217,8 +257,9 @@ function main(): void {
   const lens = shown.map((c) => c.distanceMeters);
   console.log(`\n=== Candidate search — ${DEV_LOCATION.label} ===`);
   console.log(`anchor ${anchor.lat}, ${anchor.lng}   target ${targetMeters} m ± ${requirement.toleranceMeters} m   reps ${requirement.repetitions}`);
-  console.log(`graph: ${graph.nodes.size} nodes / ${graph.edges.size} directed edges   seeds: ${diagnostics.seedCount}`);
+  console.log(`graph: ${graph.nodes.size} nodes / ${graph.edges.size} directed edges / ${graph.greenSpaces.length} green spaces   seeds: ${diagnostics.seedCount}`);
   console.log(`raw candidates: straight ${diagnostics.raw.straight}, out_and_back ${diagnostics.raw.out_and_back}, loop ${diagnostics.raw.loop}`);
+  console.log(`in-park candidates returned: ${shown.filter((c) => c.greenSpace).length}`);
   console.log(`returned: ${shown.length}` + (lens.length ? `   distance range ${Math.round(Math.min(...lens))}–${Math.round(Math.max(...lens))} m` : ""));
   console.log("");
 

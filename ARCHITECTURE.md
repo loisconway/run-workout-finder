@@ -235,6 +235,16 @@ Decisions:
   as a raw diagnostic only.
 - Loops are **clustered by centroid** so several ways round the same park
   collapse to the simplest one.
+- **Green space** (`GreenSpace`): the Overpass query now also pulls parks / rec
+  grounds / commons / cemeteries / woods (`way` + multipolygon `relation`).
+  `normalise` reconstructs the polygons and tags each network edge with the
+  `greenSpaceId` it sits in (point-in-ring on the edge midpoint). Candidate
+  metadata gains `greenSpace` = `{ id, name, kind, coverage }` (coverage by
+  length). Loop search runs a **second, green-space-constrained pass** — for
+  each park near the anchor, a DFS that may only use edges inside it — so the
+  best "never leaves the park" loop is always found, and loop ranking puts
+  `coverage ≥ 0.9` above generic traffic-free. Straight / out-and-back get a
+  smaller bump for running through a park.
 - **Legality filter holds**: edges are dropped at normalisation; candidate
   search additionally refuses `runnability === "disallowed"` / `access === "no"`.
 - The search is **bounded** — loop DFS has an explicit step budget — so a dense
@@ -244,7 +254,8 @@ Decisions:
 
 Validation tooling (dev-only, never bundled):
 
-- `npm run dev:build-fixture` — Overpass → normalised `RunNetwork` fixture.
+- `npm run dev:build-fixture` — Overpass (network + green space) → normalised
+  `RunNetwork` fixture.
 - `npm run dev:candidates` — runs the search on the fixture, writes
   `.dev-output/candidates.geojson` + a self-contained `viewer.html`, prints a
   human summary.

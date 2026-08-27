@@ -9,6 +9,7 @@ import {
   type Runnability,
   type SurfaceQuality,
   type TrafficExposure,
+  type RouteGreenSpace,
   type WayKind,
   haversineMeters,
   pathLengthMeters,
@@ -273,6 +274,7 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     type === "loop",
   );
   const runsOnRoad = junctionEdges.some((e) => isRoadKind(e.wayKind));
+  const greenSpace = dominantGreenSpace(graph, edges);
 
   return {
     id,
@@ -285,6 +287,7 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     sourceEdgeIds,
     repeatsSupported,
     osm: osmSummary(edges),
+    ...(greenSpace ? { greenSpace } : {}),
     turnCount: countTurns(path, 45),
     crossingCount: junctionEdges.filter((e) => e.isCrossing).length,
     junctionCount: junctionCount(graph, nodeIds),
@@ -292,6 +295,47 @@ export function buildCandidate(args: BuildCandidateArgs): RouteCandidate {
     sideJunctionCount: sideJunctions,
     trafficFree: !runsOnRoad && roadCrossings === 0,
     distanceFromAnchorMeters: Math.round(distanceToPath(anchor, path)),
+  };
+}
+
+/**
+ * The green space covering the most of a route, if it covers at least half.
+ * `coverage` is by length, so a loop entirely inside a park scores ~1.0.
+ */
+export function dominantGreenSpace(
+  graph: RoutableGraph,
+  edges: GraphEdge[],
+): RouteGreenSpace | undefined {
+  if (graph.greenSpaces.length === 0) return undefined;
+  let total = 0;
+  const bySpace = new Map<string, number>();
+  for (const e of edges) {
+    total += e.lengthMeters;
+    if (e.greenSpaceId) {
+      bySpace.set(e.greenSpaceId, (bySpace.get(e.greenSpaceId) ?? 0) + e.lengthMeters);
+    }
+  }
+  if (total === 0) return undefined;
+
+  let bestId: string | undefined;
+  let bestLen = 0;
+  for (const [id, len] of bySpace) {
+    if (len > bestLen) {
+      bestLen = len;
+      bestId = id;
+    }
+  }
+  if (!bestId) return undefined;
+  const coverage = bestLen / total;
+  if (coverage < 0.5) return undefined;
+
+  const space = graph.greenSpaces.find((s) => s.id === bestId);
+  if (!space) return undefined;
+  return {
+    id: space.id,
+    ...(space.name ? { name: space.name } : {}),
+    kind: space.kind,
+    coverage: Math.round(coverage * 100) / 100,
   };
 }
 

@@ -48,6 +48,7 @@ export function buildGraph(network: RunNetwork): RoutableGraph {
       isCrossing: e.isCrossing,
       ...(e.lit === undefined ? {} : { lit: e.lit }),
       ...(e.name === undefined ? {} : { name: e.name }),
+      ...(e.greenSpaceId === undefined ? {} : { greenSpaceId: e.greenSpaceId }),
     };
 
     const forward: GraphEdge = {
@@ -96,5 +97,10 @@ export function buildGraph(network: RunNetwork): RoutableGraph {
     if (node) node.degree = set.size;
   }
 
-  return { nodes, edges, attribution: network.attribution };
+  return {
+    nodes,
+    edges,
+    greenSpaces: network.greenSpaces,
+    attribution: network.attribution,
+  };
 }

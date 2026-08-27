@@ -138,10 +138,13 @@ function orderByRequirement(
       c.crossingCount * 0.05 -
       c.turnCount * 0.01;
     const trafficFreeBonus = c.trafficFree ? 0.15 : 0;
+    const greenBonus = c.greenSpace ? c.greenSpace.coverage * 0.25 : 0;
     // Mild pull toward the anchor: a great venue 1.5 km away still shows, but
     // an equally good one next door outranks it.
     const anchorPenalty = Math.min(0.3, c.distanceFromAnchorMeters / 4000);
-    return lengthScore - typePenalty + interruption + trafficFreeBonus - anchorPenalty;
+    return (
+      lengthScore - typePenalty + interruption + trafficFreeBonus + greenBonus - anchorPenalty
+    );
   };
   return [...candidates].sort((a, b) => provisionalScore(b) - provisionalScore(a));
 }

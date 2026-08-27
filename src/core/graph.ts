@@ -6,6 +6,7 @@ import type {
   TrafficExposure,
   WayKind,
 } from "./network";
+import type { GreenSpace } from "./green";
 
 /**
  * The routable graph used by candidate search. Built from a `RunNetwork` by
@@ -55,11 +56,15 @@ export interface GraphEdge {
   lit?: boolean;
   /** Name of the underlying way, if any. */
   name?: string;
+  /** Id of the green space this edge lies within, if any. */
+  greenSpaceId?: string;
 }
 
 export interface RoutableGraph {
   nodes: Map<string, GraphNode>;
   edges: Map<string, GraphEdge>;
+  /** Green spaces in the area, carried through from the network. */
+  greenSpaces: GreenSpace[];
   /** Provenance carried through from the network. */
   attribution: string;
 }

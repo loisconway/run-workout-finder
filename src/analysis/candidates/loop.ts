@@ -1,7 +1,10 @@
 import {
+  type GraphEdge,
   type LatLng,
   type RoutableGraph,
   type RouteCandidate,
+  bboxContains,
+  bboxPad,
   haversineMeters,
 } from "@/core";
 import {
@@ -56,7 +59,7 @@ export function findLoopCandidates(
   const maxEdges = options.maxEdges ?? 22;
   const maxLoopsPerSeed = options.maxLoopsPerSeed ?? 4;
   const maxSeeds = options.maxSeeds ?? 60;
-  const stepBudget = options.stepBudget ?? 150_000;
+  const stepBudget = options.stepBudget ?? 250_000;
   const minRatio = options.minAreaPerimeterRatio ?? 2;
 
   const lower = options.targetMeters - options.toleranceMeters;
@@ -66,9 +69,12 @@ export function findLoopCandidates(
   const seenCycles = new Set<string>();
   let steps = 0;
 
-  const seeds = seedNodeIds.slice(0, maxSeeds);
-
-  for (const seedId of seeds) {
+  /** Run the bounded cycle DFS from `seeds`, only traversing allowed edges. */
+  const runSearch = (
+    seeds: string[],
+    allowEdge: (e: GraphEdge) => boolean,
+  ): void => {
+   for (const seedId of seeds) {
     const seed = graph.nodes.get(seedId);
     if (!seed || steps >= stepBudget) continue;
 
@@ -113,7 +119,7 @@ export function findLoopCandidates(
         if (loopsHere >= maxLoopsPerSeed || steps >= stepBudget) return;
         steps++;
         const edge = graph.edges.get(outId);
-        if (!edge || !isRunnableEdge(edge)) continue;
+        if (!edge || !isRunnableEdge(edge) || !allowEdge(edge)) continue;
         if (usedSources.has(edge.sourceEdgeId)) continue;
 
         const nextLen = length + edge.lengthMeters;
@@ -144,10 +150,47 @@ export function findLoopCandidates(
     };
 
     visit(seedId, [], 0);
+   }
+  };
+
+  // Pass 1 — the general search over every nearby seed.
+  runSearch(seedNodeIds.slice(0, maxSeeds), () => true);
+
+  // Pass 2 — for each green space near the anchor, a search that may only use
+  // edges *inside that space*: the best loop that never leaves the park.
+  const anchorArea = bboxPad(
+    { south: anchor.lat, north: anchor.lat, west: anchor.lng, east: anchor.lng },
+    upper,
+  );
+  for (const space of graph.greenSpaces) {
+    if (steps >= stepBudget) break;
+    if (!bboxesOverlap(space.bbox, anchorArea)) continue;
+    const inSpaceSeeds: string[] = [];
+    for (const node of graph.nodes.values()) {
+      if (!bboxContains(space.bbox, node.at)) continue;
+      if (
+        node.outEdgeIds.some((id) => graph.edges.get(id)?.greenSpaceId === space.id)
+      ) {
+        inSpaceSeeds.push(node.id);
+      }
+    }
+    runSearch(
+      inSpaceSeeds.slice(0, maxSeeds),
+      (e) => e.greenSpaceId === space.id,
+    );
   }
 
   found.sort((a, b) => loopRank(a, options.targetMeters) - loopRank(b, options.targetMeters));
   return clusterLoops(dedupeCandidates(found), options.clusterMeters ?? 90);
+}
+
+function bboxesOverlap(
+  a: { south: number; west: number; north: number; east: number },
+  b: { south: number; west: number; north: number; east: number },
+): boolean {
+  return (
+    a.west <= b.east && a.east >= b.west && a.south <= b.north && a.north >= b.south
+  );
 }
 
 /**
@@ -172,13 +215,16 @@ function clusterLoops(loops: RouteCandidate[], meters: number): RouteCandidate[]
 }
 
 function loopRank(c: RouteCandidate, target: number): number {
-  // Lower is better. A loop that never meets a road wins big; then prefer
-  // compact (round, simple) loops close to the target length.
+  // Lower is better. Staying *inside* a park is the biggest lever; among loops
+  // that do, prefer the simplest (compact, few turns) close to target length.
+  const cov = c.greenSpace?.coverage ?? 0;
+  const parkBonus = cov >= 0.9 ? -6 : cov >= 0.6 ? -3 : cov >= 0.4 ? -1 : 0;
   return (
+    parkBonus +
     (c.trafficFree ? 0 : 4) +
     c.roadCrossingCount * 3 +
-    (1 - loopCompactness(c.path)) * 2 +
+    (1 - loopCompactness(c.path)) * 3.5 +
     Math.abs(c.distanceMeters - target) * 0.01 +
-    c.turnCount * 0.15
+    c.turnCount * 0.2
   );
 }

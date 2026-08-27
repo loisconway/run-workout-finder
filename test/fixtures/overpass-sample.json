@@ -33,6 +33,19 @@
         { "lat": 52.1990, "lon": 0.1010 }
       ],
       "tags": { "highway": "footway", "foot": "no" }
+    },
+    {
+      "type": "way",
+      "id": 2001,
+      "nodes": [20, 21, 22, 23, 20],
+      "geometry": [
+        { "lat": 52.2007, "lon": 0.1010 },
+        { "lat": 52.2007, "lon": 0.1035 },
+        { "lat": 52.2016, "lon": 0.1035 },
+        { "lat": 52.2016, "lon": 0.1010 },
+        { "lat": 52.2007, "lon": 0.1010 }
+      ],
+      "tags": { "leisure": "park", "name": "Mill Lane Park" }
     }
   ]
 }
