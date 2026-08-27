@@ -101,12 +101,23 @@ export function findStraightCandidates(
   return dedupeCandidates(found);
 }
 
+const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+  exact: 0,
+  "clean-multi-lap": 0.6,
+  "slight-partial": 1.4,
+  "awkward-partial": 2.5,
+  "too-long": 3,
+};
+
 /**
- * Ordering for the per-type cap only — NOT a scoring model. Prefers simple,
- * interruption-free straights; green space is a small nudge.
+ * Ordering for the per-type cap only — NOT a scoring model. Prefers straights
+ * that make one clean rep, are simple, and are interruption-free. Keeps a
+ * spread of lengths so a ~target straight isn't buried under many short ones.
  */
 function straightRank(c: RouteCandidate): number {
   return (
+    FIT_PENALTY[c.repetitionFit.quality] +
+    Math.max(0, c.repetitionFit.nearestWholeLaps - 1) * 0.5 +
     c.complexity.score * 3 +
     c.roadCrossingCount * 1.5 +
     c.sideJunctionCount * 0.15 +

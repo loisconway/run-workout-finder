@@ -99,9 +99,19 @@ export function findOutAndBackCandidates(
   return dedupeCandidates(found);
 }
 
+const FIT_PENALTY: Record<RouteCandidate["repetitionFit"]["quality"], number> = {
+  exact: 0,
+  "clean-multi-lap": 0.6,
+  "slight-partial": 1.4,
+  "awkward-partial": 2.5,
+  "too-long": 3,
+};
+
 /** Ordering for the per-type cap only — NOT a scoring model. */
 function outAndBackRank(c: RouteCandidate): number {
   return (
+    FIT_PENALTY[c.repetitionFit.quality] +
+    Math.max(0, c.repetitionFit.nearestWholeLaps - 1) * 0.5 +
     c.complexity.score * 3 +
     c.roadCrossingCount * 1.5 +
     c.sideJunctionCount * 0.15 +

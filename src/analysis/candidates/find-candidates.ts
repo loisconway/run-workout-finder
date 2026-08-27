@@ -79,7 +79,7 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
   const target = requirement.targetLengthMeters;
   const limit = input.limit ?? 40;
 
-  const radius = input.searchRadiusMeters ?? Math.round(target * 1.6 + 400);
+  const radius = input.searchRadiusMeters ?? Math.round(target * 1.8 + 500);
   const seedNodeIds = input.seedNodeIds ?? seedsNearAnchor(graph, anchor, radius);
 
   const probes = distanceProbes(target);
@@ -93,13 +93,13 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
   // each sub-search to a sensible neighbourhood.
   const straight = findStraightCandidates(
     graph,
-    seedNodeIds.slice(0, 2200),
+    seedNodeIds.slice(0, 3600),
     anchor,
     common,
   );
   const outAndBack = findOutAndBackCandidates(
     graph,
-    seedNodeIds.slice(0, 1600),
+    seedNodeIds.slice(0, 2400),
     anchor,
     common,
   );
@@ -110,16 +110,28 @@ export function findCandidatesDetailed(input: FindCandidatesInput): {
     repetitionsHint: requirement.repetitions,
   });
 
-  const shortlist = orderForShortlist(
-    [
-      ...straight.slice(0, PER_TYPE_KEEP.straight),
-      ...outAndBack.slice(0, PER_TYPE_KEEP.out_and_back),
-      ...loops.slice(0, PER_TYPE_KEEP.loop),
-    ],
-    requirement,
-  );
+  const perType = [
+    ...straight.slice(0, PER_TYPE_KEEP.straight),
+    ...outAndBack.slice(0, PER_TYPE_KEEP.out_and_back),
+    ...loops.slice(0, PER_TYPE_KEEP.loop),
+  ];
 
-  const candidates = shortlist.slice(0, limit);
+  // Reserve a slice of the shortlist for *shorter repeatable* options (2–3
+  // clean laps) so the recommendation engine always has them to compare,
+  // even when 1-lap candidates dominate the per-type ranking.
+  const reserved = Math.min(6, Math.floor(limit * 0.15));
+  const primary = orderForShortlist(perType, requirement).slice(0, limit - reserved);
+  const multiLap = orderForShortlist(
+    [...straight, ...outAndBack, ...loops].filter(
+      (c) =>
+        c.repetitionFit.nearestWholeLaps >= 2 &&
+        c.repetitionFit.cleanRepetition &&
+        !primary.includes(c),
+    ),
+    requirement,
+  ).slice(0, reserved);
+
+  const candidates = orderForShortlist([...primary, ...multiLap], requirement);
 
   return {
     candidates,
