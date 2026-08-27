@@ -1,0 +1,133 @@
+import type {
+  LatLng,
+  NetworkEdge,
+  NetworkNode,
+  PedestrianAccess,
+  RunNetwork,
+  Runnability,
+  SurfaceQuality,
+  TrafficExposure,
+} from "@/core";
+import { pathLengthMeters } from "@/core";
+import { buildGraph } from "@/analysis/graph/build-graph";
+
+/**
+ * Small, hand-built networks for deterministic candidate-search unit tests.
+ * Coordinates are laid out on a local metre grid around a fixed origin so
+ * distances are predictable.
+ */
+
+const ORIGIN: LatLng = { lat: 51.5, lng: -0.1 };
+const M_PER_DEG_LAT = 111_132;
+const M_PER_DEG_LNG = 111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
+
+/** A point `east` / `north` metres from the origin. */
+export function pt(east: number, north: number): LatLng {
+  return {
+    lat: ORIGIN.lat + north / M_PER_DEG_LAT,
+    lng: ORIGIN.lng + east / M_PER_DEG_LNG,
+  };
+}
+
+export interface EdgeSpec {
+  from: string;
+  to: string;
+  /** Extra shape points between the endpoints (metre coords). */
+  via?: LatLng[];
+  oneway?: boolean;
+  runnability?: Runnability;
+  surface?: SurfaceQuality;
+  traffic?: TrafficExposure;
+  access?: PedestrianAccess;
+  isCrossing?: boolean;
+  name?: string;
+  lit?: boolean;
+}
+
+export interface NetworkSpec {
+  nodes: Record<string, LatLng>;
+  edges: EdgeSpec[];
+}
+
+export function buildSyntheticNetwork(spec: NetworkSpec): RunNetwork {
+  const nodes: NetworkNode[] = Object.entries(spec.nodes).map(([id, at]) => ({
+    id,
+    at,
+  }));
+
+  const edges: NetworkEdge[] = spec.edges.map((e, i) => {
+    const geometry = [
+      spec.nodes[e.from]!,
+      ...(e.via ?? []),
+      spec.nodes[e.to]!,
+    ];
+    return {
+      id: `e${i}`,
+      fromNodeId: e.from,
+      toNodeId: e.to,
+      geometry,
+      lengthMeters: pathLengthMeters(geometry),
+      oneway: e.oneway ?? false,
+      runnability: e.runnability ?? "good",
+      surface: e.surface ?? "unknown",
+      traffic: e.traffic ?? "low",
+      access: e.access ?? "unknown",
+      isCrossing: e.isCrossing ?? false,
+      ...(e.lit === undefined ? {} : { lit: e.lit }),
+      ...(e.name === undefined ? {} : { name: e.name }),
+    };
+  });
+
+  return {
+    bbox: { south: 51.49, west: -0.11, north: 51.51, east: -0.09 },
+    nodes,
+    edges,
+    source: "synthetic",
+    attribution: "© OpenStreetMap contributors",
+    fetchedAt: 0,
+  };
+}
+
+export function buildSyntheticGraph(spec: NetworkSpec) {
+  return buildGraph(buildSyntheticNetwork(spec));
+}
+
+// --- ready-made topologies -------------------------------------------------
+
+/**
+ * A `cols × rows` street grid with `spacing` metres between intersections.
+ * Node ids are `n{col}_{row}`. A full row is `(cols-1) * spacing` long; one
+ * block loop is `4 * spacing`.
+ */
+export function gridSpec(cols: number, rows: number, spacing: number): NetworkSpec {
+  const nodes: Record<string, LatLng> = {};
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      nodes[`n${c}_${r}`] = pt(c * spacing, r * spacing);
+    }
+  }
+  const edges: EdgeSpec[] = [];
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      if (c + 1 < cols) edges.push({ from: `n${c}_${r}`, to: `n${c + 1}_${r}`, name: `row ${r}` });
+      if (r + 1 < rows) edges.push({ from: `n${c}_${r}`, to: `n${c}_${r + 1}`, name: `col ${c}` });
+    }
+  }
+  return { nodes, edges };
+}
+
+/** A single straight street: `segments` edges of `segLen` m, ids `s0..s{n}`. */
+export function straightSpec(segments: number, segLen: number): NetworkSpec {
+  const nodes: Record<string, LatLng> = {};
+  const edges: EdgeSpec[] = [];
+  for (let i = 0; i <= segments; i++) nodes[`s${i}`] = pt(i * segLen, 0);
+  for (let i = 0; i < segments; i++) {
+    edges.push({ from: `s${i}`, to: `s${i + 1}`, name: "High Street" });
+  }
+  return { nodes, edges };
+}
+
+/** A straight street ending in a dead end — a natural out-and-back turnaround. */
+export function culDeSacSpec(segments: number, segLen: number): NetworkSpec {
+  return straightSpec(segments, segLen);
+}

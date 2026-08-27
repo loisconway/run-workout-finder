@@ -201,11 +201,50 @@ Environment variables: see `.env.example`. Read once, validated and frozen, via
 
 ---
 
-## 6. What Phase 0 deliberately does NOT include
+## 5a. Phase 1 — candidate search (implemented)
 
-- Candidate-search algorithms (`analysis/candidates/find-candidates.ts` is a
-  typed stub with a banner).
+`analysis/candidates/` is the first real venue-finding pass. Pure, deterministic,
+bounded. Given a `RoutableGraph`, an `anchor`, and a `SegmentRequirement` it
+enumerates `straight`, `out_and_back` and `loop` candidates near the anchor.
+
+```
+seedsNearAnchor ──► straight   (walk.ts: greedy "straightest continuation")
+                ├─► out_and_back (half-length outbound leg + its reverse)
+                └─► loop        (bounded DFS for simple cycles)
+      ──► per-type dedupe (underlying-way Jaccard) ──► provisional ordering ──► limit
+```
+
+Decisions:
+
+- **`GraphEdge` now carries `geometry`** (plus `name` / `lit`) so candidate
+  search preserves real route geometry without re-reading the network.
+- **`RouteCandidate.elevation` is optional.** Candidate search is geometry-only;
+  an elevation pass enriches candidates before scoring.
+- Every candidate carries `startPoint` / `endPoint`, `sourceEdgeIds`, an `osm`
+  summary (distinct surface / traffic / runnability / way names), and
+  `turnCount` / `junctionCount` / `crossingCount`.
+- **Legality filter holds**: edges are dropped at normalisation; candidate
+  search additionally refuses `runnability === "disallowed"` / `access === "no"`.
+- The search is **bounded** — loop DFS has an explicit step budget — so a dense
+  urban graph can never blow up.
+- `find-candidates.ts` also exposes `findCandidatesDetailed` returning raw
+  per-type counts, used by the dev tool and the evaluation.
+
+Validation tooling (dev-only, never bundled):
+
+- `npm run dev:build-fixture` — Overpass → normalised `RunNetwork` fixture.
+- `npm run dev:candidates` — runs the search on the fixture, writes
+  `.dev-output/candidates.geojson` + a self-contained `viewer.html`, prints a
+  human summary.
+- Developer test location lives in `test/fixtures/real/dev-location.ts`, only
+  under `test/`, never imported by `src/`.
+
+## 6. What Phase 0/1 deliberately does NOT include
+
+- `repeated_circuit` candidates (short loop lapped N times).
 - Real scorers beyond `length_accuracy` (the reference implementation).
+- An elevation pass over candidates (flatness is required but not yet measured).
+- Turn/junction *quality* weighting — counts exist, scoring of them does not.
 - Any UI, map rendering, or MapLibre dependency.
 - Hosted routing integration.
 - Any AI.
@@ -235,7 +274,14 @@ Environment variables: see `.env.example`. Read once, validated and frozen, via
 
 ## 8. Proposed next step
 
-Phase 1: prototype `analysis/candidates/find-candidates` for `straight` and
-`out_and_back` on a real neighbourhood (fixture-backed), wire it through
-`rank.ts`, and judge output quality before building the UI or adding more
-route types.
+Phase 1 candidate search is implemented and validated against a real NW London
+fixture (see the evaluation notes in the PR / commit). Before the production
+recommendation engine:
+
+1. Add the elevation pass over candidates (the "flat" requirement is currently
+   unenforced) and fold flatness + traffic + repeatability into `rank.ts`
+   alongside `length_accuracy`.
+2. Tighten `straight` acceptance (min uninterrupted run length between
+   junctions) and de-duplicate `out_and_back` spurs more aggressively.
+3. Decide how `distanceFromAnchorMeters` gates results (currently informational).
+4. Then build the mobile UI on top of a stable candidate + ranking contract.

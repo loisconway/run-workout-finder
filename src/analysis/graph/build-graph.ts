@@ -45,12 +45,15 @@ export function buildGraph(network: RunNetwork): RoutableGraph {
       traffic: e.traffic,
       access: e.access,
       isCrossing: e.isCrossing,
+      ...(e.lit === undefined ? {} : { lit: e.lit }),
+      ...(e.name === undefined ? {} : { name: e.name }),
     };
 
     const forward: GraphEdge = {
       id: fwdId,
       fromNodeId: e.fromNodeId,
       toNodeId: e.toNodeId,
+      geometry: fwdGeom,
       startBearing: startBearing(fwdGeom),
       endBearing: endBearing(fwdGeom),
       ...common,
@@ -64,6 +67,7 @@ export function buildGraph(network: RunNetwork): RoutableGraph {
         id: revId,
         fromNodeId: e.toNodeId,
         toNodeId: e.fromNodeId,
+        geometry: revGeom,
         startBearing: startBearing(revGeom),
         endBearing: endBearing(revGeom),
         reverseId: fwdId,

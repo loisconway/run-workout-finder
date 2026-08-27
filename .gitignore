@@ -10,3 +10,6 @@ next-env.d.ts
 .env*.local
 .DS_Store
 /.vscode
+
+# dev tooling output (candidate-search GeoJSON + viewer)
+/.dev-output

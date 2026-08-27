@@ -1,4 +1,4 @@
-import type { LatLng } from "./geo";
+import type { LatLng, Path } from "./geo";
 import type {
   PedestrianAccess,
   Runnability,
@@ -31,6 +31,12 @@ export interface GraphEdge {
   fromNodeId: string;
   toNodeId: string;
   lengthMeters: number;
+  /**
+   * Full geometry of this directed edge, `fromNode` → `toNode`, including
+   * intermediate shape points. The reverse edge carries the same line reversed.
+   * Candidate search stitches these together to preserve real route geometry.
+   */
+  geometry: Path;
   /** Bearing at the start of this directed edge, degrees from north. */
   startBearing: number;
   /** Bearing at the end of this directed edge, degrees from north. */
@@ -43,6 +49,10 @@ export interface GraphEdge {
   traffic: TrafficExposure;
   access: PedestrianAccess;
   isCrossing: boolean;
+  /** Street lighting, when the underlying way says. */
+  lit?: boolean;
+  /** Name of the underlying way, if any. */
+  name?: string;
 }
 
 export interface RoutableGraph {

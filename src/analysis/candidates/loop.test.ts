@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSyntheticGraph,
+  gridSpec,
+  pt,
+  straightSpec,
+  type NetworkSpec,
+} from "@test/fixtures/synthetic";
+import { findLoopCandidates } from "./loop";
+
+const opts = { targetMeters: 800, toleranceMeters: 64 };
+
+describe("findLoopCandidates", () => {
+  it("finds an ~800 m block loop in a street grid", () => {
+    const graph = buildSyntheticGraph(gridSpec(5, 5, 200)); // one block = 800 m
+    const found = findLoopCandidates(graph, ["n0_0", "n1_1", "n2_2"], pt(0, 0), opts);
+
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    for (const c of found) {
+      expect(c.type).toBe("loop");
+      expect(c.distanceMeters).toBeGreaterThanOrEqual(736);
+      expect(c.distanceMeters).toBeLessThanOrEqual(864);
+      expect(c.edgeIds.length).toBeGreaterThanOrEqual(3);
+      // start == end
+      expect(c.startPoint.lat).toBeCloseTo(c.endPoint.lat, 6);
+      expect(c.startPoint.lng).toBeCloseTo(c.endPoint.lng, 6);
+    }
+  });
+
+  it("collapses the same block loop discovered from different start nodes", () => {
+    const square: NetworkSpec = {
+      nodes: { a: pt(0, 0), b: pt(200, 0), c: pt(200, 200), d: pt(0, 200) },
+      edges: [
+        { from: "a", to: "b" },
+        { from: "b", to: "c" },
+        { from: "c", to: "d" },
+        { from: "d", to: "a" },
+      ],
+    };
+    const graph = buildSyntheticGraph(square); // exactly one 800 m loop
+    const found = findLoopCandidates(graph, ["a", "b", "c", "d"], pt(0, 0), opts);
+    expect(found).toHaveLength(1);
+  });
+
+  it("rejects a folded/degenerate 'loop' (a thin sliver triangle)", () => {
+    const sliver: NetworkSpec = {
+      nodes: { a: pt(0, 0), b: pt(400, 0), c: pt(400, 3) },
+      edges: [
+        { from: "a", to: "b" },
+        { from: "b", to: "c" },
+        { from: "c", to: "a" },
+      ],
+    };
+    const graph = buildSyntheticGraph(sliver); // perimeter ~803 m, area ~600 m²
+    expect(findLoopCandidates(graph, ["a", "b", "c"], pt(0, 0), opts)).toHaveLength(0);
+  });
+
+  it("accepts a well-formed triangular loop", () => {
+    const tri: NetworkSpec = {
+      nodes: { a: pt(0, 0), b: pt(267, 0), c: pt(133, 231) },
+      edges: [
+        { from: "a", to: "b" },
+        { from: "b", to: "c" },
+        { from: "c", to: "a" },
+      ],
+    };
+    const graph = buildSyntheticGraph(tri);
+    const found = findLoopCandidates(graph, ["a", "b", "c"], pt(0, 0), opts);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.distanceMeters).toBeGreaterThanOrEqual(736);
+  });
+
+  it("does not build a loop when none exists (a dead-straight street)", () => {
+    const graph = buildSyntheticGraph(straightSpec(12, 100));
+    expect(
+      findLoopCandidates(graph, [...graph.nodes.keys()], pt(0, 0), opts),
+    ).toHaveLength(0);
+  });
+
+  it("returns nothing for an empty graph", () => {
+    const graph = buildSyntheticGraph({ nodes: {}, edges: [] });
+    expect(findLoopCandidates(graph, [], pt(0, 0), opts)).toHaveLength(0);
+  });
+});

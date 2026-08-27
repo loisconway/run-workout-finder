@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import type { SegmentRequirement } from "@/core";
+import { buildGraph } from "@/analysis/graph/build-graph";
+import {
+  buildSyntheticGraph,
+  gridSpec,
+  pt,
+  straightSpec,
+} from "@test/fixtures/synthetic";
+import { loadDevNetwork, DEV_LOCATION } from "@test/fixtures/real/load";
+import { findCandidates, findCandidatesDetailed } from "./find-candidates";
+
+const requirement: SegmentRequirement = {
+  targetLengthMeters: 800,
+  toleranceMeters: 64,
+  repetitions: 5,
+  acceptableTypes: ["straight", "out_and_back", "loop", "repeated_circuit"],
+  maxAvgGradePercent: 2,
+  minSurface: "loose",
+  maxTraffic: "low",
+  prioritiseRepeatability: true,
+};
+
+describe("findCandidates — synthetic", () => {
+  it("produces straight, out-and-back and loop candidates from a grid", () => {
+    const graph = buildSyntheticGraph(gridSpec(8, 8, 200));
+    const { candidates, diagnostics } = findCandidatesDetailed({
+      graph,
+      requirement,
+      anchor: pt(700, 700),
+    });
+
+    const types = new Set(candidates.map((c) => c.type));
+    expect(types.has("straight")).toBe(true);
+    expect(types.has("out_and_back")).toBe(true);
+    expect(types.has("loop")).toBe(true);
+    expect(diagnostics.seedCount).toBeGreaterThan(0);
+
+    for (const c of candidates) {
+      expect(Math.abs(c.distanceMeters - 800)).toBeLessThanOrEqual(64);
+      expect(c.path.length).toBeGreaterThanOrEqual(2);
+      expect(c.sourceEdgeIds.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("honours the limit", () => {
+    const graph = buildSyntheticGraph(gridSpec(10, 10, 200));
+    const candidates = findCandidates({
+      graph,
+      requirement,
+      anchor: pt(900, 900),
+      limit: 5,
+    });
+    expect(candidates.length).toBeLessThanOrEqual(5);
+  });
+
+  it("returns [] for an impossible search (target far larger than the network)", () => {
+    const graph = buildSyntheticGraph(gridSpec(4, 4, 100));
+    const candidates = findCandidates({
+      graph,
+      requirement: { ...requirement, targetLengthMeters: 8000, toleranceMeters: 200 },
+      anchor: pt(0, 0),
+    });
+    expect(candidates).toHaveLength(0);
+  });
+
+  it("returns [] for an empty network", () => {
+    const graph = buildSyntheticGraph({ nodes: {}, edges: [] });
+    expect(findCandidates({ graph, requirement, anchor: pt(0, 0) })).toHaveLength(0);
+  });
+
+  it("returns [] for a network with a single tiny edge", () => {
+    const graph = buildSyntheticGraph(straightSpec(1, 40));
+    expect(findCandidates({ graph, requirement, anchor: pt(0, 0) })).toHaveLength(0);
+  });
+
+  it("is deterministic", () => {
+    const graph = buildSyntheticGraph(gridSpec(8, 8, 200));
+    const a = findCandidates({ graph, requirement, anchor: pt(700, 700) });
+    const b = findCandidates({ graph, requirement, anchor: pt(700, 700) });
+    expect(a.map((c) => c.id)).toEqual(b.map((c) => c.id));
+  });
+});
+
+describe("findCandidates — real neighbourhood fixture", () => {
+  const graph = buildGraph(loadDevNetwork());
+  const anchor = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
+
+  it("loads a non-trivial real network", () => {
+    expect(graph.nodes.size).toBeGreaterThan(2000);
+    expect(graph.edges.size).toBeGreaterThan(2000);
+  });
+
+  it("finds usable 800 m candidates in real geography", () => {
+    const { candidates, diagnostics } = findCandidatesDetailed({
+      graph,
+      requirement,
+      anchor,
+      limit: 40,
+    });
+
+    expect(candidates.length).toBeGreaterThan(5);
+    expect(diagnostics.raw.straight).toBeGreaterThan(0);
+
+    const types = new Set(candidates.map((c) => c.type));
+    expect(types.size).toBeGreaterThanOrEqual(2);
+
+    for (const c of candidates) {
+      expect(c.distanceMeters).toBeGreaterThanOrEqual(736);
+      expect(c.distanceMeters).toBeLessThanOrEqual(864);
+      expect(c.path.length).toBeGreaterThanOrEqual(2);
+      // Nothing legally inaccessible ever reaches a candidate.
+      for (const eid of c.edgeIds) {
+        const edge = graph.edges.get(eid)!;
+        expect(edge.runnability).not.toBe("disallowed");
+        expect(edge.access).not.toBe("no");
+      }
+    }
+  });
+
+  it("is deterministic on real data", () => {
+    const a = findCandidates({ graph, requirement, anchor, limit: 40 });
+    const b = findCandidates({ graph, requirement, anchor, limit: 40 });
+    expect(a.map((c) => c.id)).toEqual(b.map((c) => c.id));
+  });
+});
