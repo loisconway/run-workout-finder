@@ -1,8 +1,11 @@
-# Recommendation scoring — proposed dimensions
+# Recommendation scoring — dimension analysis
 
-> Status: **dimensions defined, weights NOT set.** The engine is not built.
-> Weights must be tuned against user-labelled real candidates. Source of truth
-> for the list is `src/recommend/scoring/dimensions.ts`.
+> **The scorer is now built** — see `docs/scoring-model.md` for the live model,
+> the `intervals` profile weights, and how to read a breakdown. This file keeps
+> the earlier analysis of which raw metrics carry independent signal. Source of
+> truth for the dimension list is `src/recommend/scoring/dimensions.ts`; the
+> keys were since renamed (`repetition_fit` → folded into `execution`,
+> `data_confidence` → the separate `confidence`, `recovery_support` → `recovery`).
 
 The recommendation engine scores each `RouteCandidate` against a
 `SegmentRequirement`. It never sees the `Workout`. Every dimension is normalised

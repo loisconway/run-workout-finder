@@ -1,26 +1,70 @@
-import type { Explanation, ScoreBreakdown } from "@/core";
+import type { CandidateScore, Explanation, RouteCandidate, SpatialRequirements } from "@/core";
+import { greenSpaceDesirability } from "@/core";
 
 /**
- * Turn a `ScoreBreakdown` into human-readable reasons. Rule-based and pure.
- * A later optional AI pass may rewrite `text` for tone; `code` stays stable so
- * tests and analytics don't move.
+ * Turn a `CandidateScore` into human-readable reasons. Rule-based and pure.
+ * `code` is stable for tests/analytics; `text` is a first draft an optional AI
+ * pass may later rewrite for tone.
  *
- * Phase 0 ships a minimal version: it surfaces the strongest component as a
- * positive and the weakest as a caveat. It grows alongside the real scorers.
+ * Surfaces the two dimensions contributing the most, and any dimension scoring
+ * poorly (< 0.45) as a caveat.
  */
-export function explain(score: ScoreBreakdown): Explanation[] {
-  const scored = score.components.filter((c) => c.weight > 0);
-  if (scored.length === 0) return [];
+export function explainScore(score: CandidateScore): Explanation[] {
+  const weighted = score.dimensions.filter((d) => d.weight > 0);
+  if (weighted.length === 0) return [];
 
-  const sorted = [...scored].sort((a, b) => b.score - a.score);
-  const best = sorted[0]!;
-  const worst = sorted[sorted.length - 1]!;
+  const byContribution = [...weighted].sort((a, b) => b.weightedPoints - a.weightedPoints);
+  const reasons: Explanation[] = [];
 
-  const reasons: Explanation[] = [
-    { code: `${best.key}_ok`, kind: "positive", text: best.detail },
-  ];
-  if (worst !== best && worst.score < 0.6) {
-    reasons.push({ code: `${worst.key}_weak`, kind: "caveat", text: worst.detail });
+  for (const d of byContribution.slice(0, 2)) {
+    if (d.subScore >= 0.6) {
+      reasons.push({ code: `${d.key}_strong`, kind: "positive", text: d.detail });
+    }
+  }
+  for (const d of [...weighted].sort((a, b) => a.subScore - b.subScore)) {
+    if (d.subScore < 0.45) {
+      reasons.push({ code: `${d.key}_weak`, kind: "caveat", text: d.detail });
+      break;
+    }
+  }
+  if (score.confidence < 0.7) {
+    reasons.push({
+      code: "low_confidence",
+      kind: "caveat",
+      text: `lower confidence — ${score.confidenceDetail}`,
+    });
   }
   return reasons;
+}
+
+/**
+ * Hard cautions that don't stop a candidate being offered (legally-inaccessible
+ * ground is filtered out before scoring). Pure.
+ */
+export function warningsFor(
+  candidate: RouteCandidate,
+  spatial: SpatialRequirements,
+): string[] {
+  const w: string[] = [];
+  if (candidate.roadCrossingCount >= 2) {
+    w.push(`crosses a road ${candidate.roadCrossingCount}× per rep`);
+  }
+  if (candidate.osm.traffic.includes("high")) w.push("runs alongside a busy road");
+  if (candidate.greenSpace && greenSpaceDesirability(candidate.greenSpace.kind) === "discouraged") {
+    w.push(`${candidate.greenSpace.name ?? candidate.greenSpace.kind}: check access & etiquette`);
+  }
+  const e = candidate.elevation;
+  if (e && e.gradient.band === "steep") {
+    w.push(`steep — avg |grade| ~${e.gradient.avgAbsPercent}%`);
+  }
+  const rec = spatial.recovery;
+  if (
+    rec &&
+    rec.needsContinuousSpaceMeters > 0 &&
+    candidate.type !== "loop" &&
+    candidate.recoveryHeadroomMeters < rec.needsContinuousSpaceMeters * 0.5
+  ) {
+    w.push("recovery would be tight in this venue");
+  }
+  return w;
 }

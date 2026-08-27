@@ -1,4 +1,10 @@
-import type { RouteCandidate } from "@/core";
+import type {
+  ElevationProfile,
+  RouteCandidate,
+  SegmentRequirement,
+  SpatialRequirements,
+} from "@/core";
+import { gradeBand } from "@/core";
 import type { StraightSearchOptions } from "@/analysis/candidates/straight";
 import type { OutAndBackSearchOptions } from "@/analysis/candidates/out-and-back";
 import type { LoopSearchOptions } from "@/analysis/candidates/loop";
@@ -108,5 +114,50 @@ export function makeCandidate(over: Partial<RouteCandidate> = {}): RouteCandidat
     trafficFree: true,
     distanceFromAnchorMeters: 0,
     ...over,
+  };
+}
+
+export function makeElevation(
+  avgAbsPercent: number,
+  uncertaintyPercent = 3,
+  quality: ElevationProfile["quality"] = "sparse",
+): ElevationProfile {
+  return {
+    distancesMeters: [0, 400, 800],
+    elevationsMeters: [10, 10, 10],
+    gainMeters: 0,
+    lossMeters: 0,
+    gradient: { band: gradeBand(avgAbsPercent), avgAbsPercent, uncertaintyPercent },
+    quality,
+  };
+}
+
+export function makeSegmentRequirement(
+  over: Partial<SegmentRequirement> = {},
+): SegmentRequirement {
+  return {
+    targetLengthMeters: 800,
+    lengthIsEstimate: false,
+    toleranceMeters: 64,
+    repetitions: 5,
+    acceptableTypes: ["straight", "out_and_back", "loop", "repeated_circuit"],
+    maxAvgGradePercent: 2,
+    minSurface: "loose",
+    maxTraffic: "low",
+    prioritiseRepeatability: true,
+    ...over,
+  };
+}
+
+export function makeSpatial(over: Partial<SpatialRequirements> = {}): SpatialRequirements {
+  const { primarySegment, ...rest } = over;
+  return {
+    anchor: { lat: 51.5, lng: -0.1 },
+    searchRadiusMeters: 1600,
+    cohesiveVenue: true,
+    warmupMeters: 0,
+    cooldownMeters: 0,
+    ...rest,
+    primarySegment: makeSegmentRequirement(primarySegment),
   };
 }

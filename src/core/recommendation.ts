@@ -91,21 +91,53 @@ export function sessionUnitMeters(
 
 // --- Scoring --------------------------------------------------------------
 
-export interface ScoreComponent {
-  /** Stable key, e.g. "length_accuracy", "flatness", "traffic". */
-  key: string;
-  /** 0–1 sub-score. */
-  score: number;
-  /** Relative weight within the overall score. */
+/**
+ * The dimensions the recommendation scorer weighs. Each produces a 0–1
+ * sub-score (higher = better). `confidence` is NOT here — it is a separate
+ * signal that shrinks the total, never a weighted contribution (missing data
+ * lowers confidence, it does not make a route bad).
+ *
+ * Deliberately NOT collapsed: `execution` (composition cleanliness) vs
+ * `length_fit` (raw distance proximity); `simplicity` (shape) vs
+ * `interruptions` (stopping); `traffic` (exposure) vs `interruptions`;
+ * `green_context` vs route quality.
+ */
+export type ScoringDimensionKey =
+  | "execution"
+  | "length_fit"
+  | "flatness"
+  | "simplicity"
+  | "interruptions"
+  | "traffic"
+  | "surface"
+  | "green_context"
+  | "proximity"
+  | "recovery";
+
+export interface DimensionScore {
+  key: ScoringDimensionKey;
+  /** 0–1, higher is better. */
+  subScore: number;
+  /** This dimension's weight in the active profile. */
   weight: number;
-  /** One-line, human-readable justification. */
+  /** `subScore × weight` — the "+X" in the breakdown, before normalisation. */
+  weightedPoints: number;
+  /** Human-readable reason, referencing the raw values. */
   detail: string;
 }
 
-export interface ScoreBreakdown {
-  /** 0–100, weighted combination of components. */
-  overall: number;
-  components: ScoreComponent[];
+export interface CandidateScore {
+  /** Name of the scoring profile used. */
+  profile: string;
+  /** 0–100 — weighted mean of the dimension sub-scores. */
+  quality: number;
+  /** 0–1 — how much of the assessment rests on present vs missing data. */
+  confidence: number;
+  confidenceDetail: string;
+  /** 0–100 — `quality` after a small low-confidence shrink. The ranking key. */
+  total: number;
+  /** Every dimension, always in profile order — the inspectable breakdown. */
+  dimensions: DimensionScore[];
 }
 
 // --- Explanations -------------------------------------------------------
@@ -124,17 +156,9 @@ export interface Explanation {
 
 export interface RouteRecommendation {
   candidate: RouteCandidate;
-  score: ScoreBreakdown;
-  /** Which requirement this candidate was matched against. */
-  matchedAgainst: "primarySegment" | "wholeWorkout";
+  score: CandidateScore;
   reasons: Explanation[];
   /** Hard cautions (e.g. "crosses a main road twice"). Never legal blockers —
    *  legally-inaccessible ground is filtered out before scoring. */
   warnings: string[];
 }
-
-/** A scoring function: pure, candidate + requirement → components. */
-export type RouteScorer = (
-  candidate: RouteCandidate,
-  requirement: SegmentRequirement,
-) => ScoreComponent[];

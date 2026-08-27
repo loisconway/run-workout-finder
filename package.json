@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "dev:candidates": "tsx scripts/run-candidate-search.ts",
+    "dev:recommend": "tsx scripts/run-recommendations.ts",
     "dev:build-fixture": "tsx scripts/build-real-fixture.ts",
     "dev:build-elevation": "tsx scripts/build-elevation-grid.ts"
   },

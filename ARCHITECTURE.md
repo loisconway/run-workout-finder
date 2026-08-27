@@ -271,9 +271,26 @@ Decisions:
   `sparse` and widens the uncertainty band, since the grid is coarser than a
   rep's geometry. Candidate search stays geometry-only; elevation is attached
   downstream.
-- **Scoring dimensions** are defined in `src/recommend/scoring/dimensions.ts`
-  and `docs/scoring-dimensions.md` — 10 named axes, weights deliberately left as
-  an equal-weight placeholder.
+## 5b. Phase 2 — recommendation scorer (implemented, provisional)
+
+`recommend/scoring/` is the first real scorer. Transparent and configurable:
+
+- **10 dimensions**, each a pure `(ctx) => { subScore 0–1, detail }` in
+  `dimension-scorers.ts`, kept deliberately distinct: `execution` (clean way to
+  run the rep) vs `length_fit` (raw route length); `simplicity` (shape) vs
+  `interruptions` (flow); `traffic` (exposure) vs `interruptions`;
+  `green_context` (bounded, can't rescue a poor route) vs route quality.
+- **`confidence`** is separate — not a weighted dimension; it applies a bounded
+  shrink to the total (missing OSM data lowers confidence, never quality).
+- **Named `ScoringProfile`s** (`profiles.ts`) — `intervals` (default) and
+  `tempo` — weights + per-dimension knobs, all provisional.
+- `scoreCandidate` returns a `CandidateScore` with the full per-dimension
+  breakdown (sub-score, weight, weighted points, detail) so every ranking is
+  explainable. `recommend()` sorts and adds `reasons` + `warnings`.
+- Candidates are enriched with `elevation` (from the grid) *before* scoring;
+  the scorer stays pure. `docs/scoring-model.md` documents the assumptions.
+- `npm run dev:recommend` runs scenarios A–E on the fixture and prints every
+  breakdown; `-- --experiment` runs the strategy comparison.
 - **Green space** (`GreenSpace`): the Overpass query now also pulls parks / rec
   grounds / commons / cemeteries / woods (`way` + multipolygon `relation`).
   `normalise` reconstructs the polygons and tags each network edge with the
