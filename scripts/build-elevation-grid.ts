@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 import type { ElevationGrid, LatLng } from "@/core";
 import { bboxAround } from "@/core";
 import { OpenTopoDataProvider } from "@/geo/elevation/open-topo-data-provider";
-import { DEV_LOCATION } from "../test/fixtures/real/dev-location";
+import { requireDevLocation } from "../test/fixtures/real/load";
+
+const DEV_LOCATION = requireDevLocation();
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures", "real");
 const SPACING_M = 120;

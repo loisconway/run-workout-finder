@@ -6,7 +6,7 @@
  *   npm run dev:build-fixture              # fetch from Overpass
  *   npm run dev:build-fixture -- --raw <file.json>   # use a saved response
  *
- * The location comes from test/fixtures/real/dev-location.ts. This script is
+ * The location comes from test/fixtures/real/dev-location.json (gitignored). This script is
  * dev-only and is never bundled into the app.
  */
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
@@ -15,7 +15,9 @@ import { fileURLToPath } from "node:url";
 import { bboxAround, bboxContains } from "@/core";
 import { buildNetworkQuery } from "@/geo/overpass/overpass-query";
 import { normaliseOverpass } from "@/geo/overpass/normalise";
-import { DEV_LOCATION } from "../test/fixtures/real/dev-location";
+import { requireDevLocation } from "../test/fixtures/real/load";
+
+const DEV_LOCATION = requireDevLocation();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = join(HERE, "..", "test", "fixtures", "real");

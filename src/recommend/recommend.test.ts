@@ -7,7 +7,12 @@ import { parseWorkout } from "@/workout/parse-structured";
 import { translateWorkout } from "./requirements";
 import { recommend } from "./recommend";
 import { makeCandidate, makeElevation, makeSpatial } from "@test/fixtures/candidates";
-import { loadDevNetwork, loadDevElevationGrid, DEV_LOCATION } from "@test/fixtures/real/load";
+import {
+  loadDevNetwork,
+  loadDevElevationGrid,
+  DEV_LOCATION,
+  HAS_DEV_FIXTURE,
+} from "@test/fixtures/real/load";
 
 const ANCHOR = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
 const graph = buildGraph(loadDevNetwork());
@@ -59,7 +64,7 @@ describe("recommend — unit behaviour", () => {
   });
 });
 
-describe("recommend — NW London fixture, scenario A (5×800, 1 min rec, flat)", () => {
+describe.skipIf(!HAS_DEV_FIXTURE)("recommend — real fixture, scenario A (5×800, 1 min rec, flat)", () => {
   const { ranked } = scenario([
     { kind: "interval", target: dist(800), repeat: 5, recovery: { target: time(60) } },
   ]);
@@ -119,7 +124,7 @@ describe("recommend — NW London fixture, scenario A (5×800, 1 min rec, flat)"
   });
 });
 
-describe("recommend — scenario E (20 min tempo) uses the tempo profile", () => {
+describe.skipIf(!HAS_DEV_FIXTURE)("recommend — scenario E (20 min tempo) uses the tempo profile", () => {
   const { ranked } = scenario([{ kind: "tempo", target: time(1200), repeat: 1 }], "tempo");
   it("scores with the tempo profile (recovery weight 0)", () => {
     expect(ranked[0]!.score.profile).toBe("tempo");

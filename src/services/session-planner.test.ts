@@ -7,6 +7,7 @@ import { translateWorkout } from "@/recommend/requirements";
 import { recommend } from "@/recommend/recommend";
 import {
   DEV_LOCATION,
+  HAS_DEV_FIXTURE,
   loadDevElevationGrid,
   loadDevNetwork,
 } from "@test/fixtures/real/load";
@@ -32,7 +33,7 @@ const FULL = [
   { kind: "cooldown", target: dist(2000), repeat: 1 },
 ];
 
-describe("planSessionFromGraph — NW London fixture", () => {
+describe.skipIf(!HAS_DEV_FIXTURE)("planSessionFromGraph — real fixture", () => {
   it("produces a complete, contiguous session for 5 × 800 m with 2 km WU/CD", async () => {
     const res = await planSessionFromGraph({
       graph,
@@ -111,7 +112,7 @@ describe("planSessionFromGraph — NW London fixture", () => {
   });
 });
 
-describe("planSessionsFromGraph — top distinct options", () => {
+describe.skipIf(!HAS_DEV_FIXTURE)("planSessionsFromGraph — top distinct options", () => {
   it("returns up to 3 distinct venue options, best first", async () => {
     const res = await planSessionsFromGraph({
       graph,

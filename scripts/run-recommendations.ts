@@ -21,7 +21,14 @@ import { profileFromGrid } from "@/analysis/elevation/grid";
 import { parseWorkout } from "@/workout/parse-structured";
 import { translateWorkout } from "@/recommend/requirements";
 import { recommend } from "@/recommend/recommend";
-import { loadDevNetwork, loadDevElevationGrid, DEV_LOCATION } from "../test/fixtures/real/load";
+import {
+  loadDevNetwork,
+  loadDevElevationGrid,
+  DEV_LOCATION,
+  requireDevFixture,
+} from "../test/fixtures/real/load";
+
+requireDevFixture();
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", ".dev-output");
 const ANCHOR: LatLng = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };

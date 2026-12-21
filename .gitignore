@@ -16,3 +16,8 @@ next-env.d.ts
 
 # local Claude Code settings
 /.claude/settings.local.json
+
+# real-neighbourhood fixture: developer location + data fetched for it (local only)
+/test/fixtures/real/dev-location.json
+/test/fixtures/real/*.network.json
+/test/fixtures/real/*.elevation.json

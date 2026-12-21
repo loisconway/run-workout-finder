@@ -22,9 +22,12 @@ import { buildGraph } from "@/analysis/graph/build-graph";
 import { planSessionFromGraph } from "@/services/session-planner";
 import {
   DEV_LOCATION,
+  requireDevFixture,
   loadDevElevationGrid,
   loadDevNetwork,
 } from "../test/fixtures/real/load";
+
+requireDevFixture();
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", ".dev-output");
 const ANCHOR: LatLng = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };

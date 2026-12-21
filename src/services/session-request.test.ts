@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Result, type RunNetwork, ok } from "@/core";
-import { loadDevNetwork, DEV_LOCATION } from "@test/fixtures/real/load";
+import { loadDevNetwork, DEV_LOCATION, HAS_DEV_FIXTURE } from "@test/fixtures/real/load";
 import type { Services } from "./container";
 import { handleSessionRequest } from "./session-request";
 
@@ -64,7 +64,7 @@ describe("handleSessionRequest", () => {
     expect(res.error.message).toMatch(/profile/);
   });
 
-  it("plans up to 3 sessions on a valid request", async () => {
+  it.skipIf(!HAS_DEV_FIXTURE)("plans up to 3 sessions on a valid request", async () => {
     const res = await handleSessionRequest(services, {
       start: START,
       workout: validWorkout,
@@ -77,7 +77,7 @@ describe("handleSessionRequest", () => {
     expect(res.value.sessions[0]!.venue).toBeDefined();
   });
 
-  it("honours a count", async () => {
+  it.skipIf(!HAS_DEV_FIXTURE)("honours a count", async () => {
     const res = await handleSessionRequest(services, {
       start: START,
       workout: validWorkout,

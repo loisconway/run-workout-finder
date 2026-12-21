@@ -7,7 +7,7 @@ import {
   pt,
   straightSpec,
 } from "@test/fixtures/synthetic";
-import { loadDevNetwork, DEV_LOCATION } from "@test/fixtures/real/load";
+import { loadDevNetwork, DEV_LOCATION, HAS_DEV_FIXTURE } from "@test/fixtures/real/load";
 import { findCandidates, findCandidatesDetailed } from "./find-candidates";
 
 const requirement: SegmentRequirement = {
@@ -104,7 +104,7 @@ describe("findCandidates — synthetic", () => {
   });
 });
 
-describe("findCandidates — real neighbourhood fixture", () => {
+describe.skipIf(!HAS_DEV_FIXTURE)("findCandidates — real neighbourhood fixture", () => {
   const graph = buildGraph(loadDevNetwork());
   const anchor = { lat: DEV_LOCATION.lat, lng: DEV_LOCATION.lng };
 

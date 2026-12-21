@@ -36,7 +36,10 @@ import {
   loadDevNetwork,
   loadDevElevationGrid,
   DEV_LOCATION,
+  requireDevFixture,
 } from "../test/fixtures/real/load";
+
+requireDevFixture();
 
 const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", ".dev-output");
 

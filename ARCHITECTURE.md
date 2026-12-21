@@ -321,8 +321,9 @@ Validation tooling (dev-only, never bundled):
 - `npm run dev:candidates` — runs the search on the fixture, writes
   `.dev-output/candidates.geojson` + a self-contained `viewer.html`, prints a
   human summary.
-- Developer test location lives in `test/fixtures/real/dev-location.ts`, only
-  under `test/`, never imported by `src/`.
+- Developer test location lives in `test/fixtures/real/dev-location.json`
+  (gitignored, with the fixture data built from it), never imported by `src/`;
+  fixture-backed tests skip when it is absent (e.g. CI).
 
 ## 5c. Phase 3 — session planning (implemented, MVP)
 
