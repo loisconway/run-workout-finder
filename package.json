@@ -16,9 +16,13 @@
     "dev:recommend": "tsx scripts/run-recommendations.ts",
     "dev:session": "tsx scripts/run-session-plan.ts",
     "dev:build-fixture": "tsx scripts/build-real-fixture.ts",
-    "dev:build-elevation": "tsx scripts/build-elevation-grid.ts"
+    "dev:build-elevation": "tsx scripts/build-elevation-grid.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "drizzle-orm": "^0.45.4",
     "maplibre-gl": "^4.7.1",
     "next": "15.5.24",
     "react": "19.0.0",
@@ -30,6 +34,7 @@
     "@types/node": "20.17.16",
     "@types/react": "19.0.8",
     "@types/react-dom": "19.0.3",
+    "drizzle-kit": "^0.31.11",
     "eslint": "9.39.5",
     "eslint-config-next": "15.5.24",
     "tsx": "4.19.2",

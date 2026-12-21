@@ -56,6 +56,7 @@ export function clientKeyFromRequest(req: Request): string {
 
 let sessionLimiter: RateLimiter | undefined;
 let geocodeLimiter: RateLimiter | undefined;
+let savedSessionsLimiter: RateLimiter | undefined;
 
 export function getSessionRateLimiter(): RateLimiter {
   if (!sessionLimiter) {
@@ -71,4 +72,12 @@ export function getGeocodeRateLimiter(): RateLimiter {
     geocodeLimiter = new RateLimiter(cfg.geocodeMax, cfg.geocodeWindowSeconds);
   }
   return geocodeLimiter;
+}
+
+export function getSavedSessionsRateLimiter(): RateLimiter {
+  if (!savedSessionsLimiter) {
+    const cfg = getConfig().rateLimit;
+    savedSessionsLimiter = new RateLimiter(cfg.savedSessionsMax, cfg.savedSessionsWindowSeconds);
+  }
+  return savedSessionsLimiter;
 }
