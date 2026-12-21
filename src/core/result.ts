@@ -26,7 +26,8 @@ export type AppErrorKind =
   | "upstream_rate_limited"
   | "upstream_malformed"
   | "timeout"
-  | "not_implemented";
+  | "not_implemented"
+  | "rate_limited";
 
 export interface AppError {
   kind: AppErrorKind;

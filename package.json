@@ -14,10 +14,12 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "dev:candidates": "tsx scripts/run-candidate-search.ts",
     "dev:recommend": "tsx scripts/run-recommendations.ts",
+    "dev:session": "tsx scripts/run-session-plan.ts",
     "dev:build-fixture": "tsx scripts/build-real-fixture.ts",
     "dev:build-elevation": "tsx scripts/build-elevation-grid.ts"
   },
   "dependencies": {
+    "maplibre-gl": "^4.7.1",
     "next": "15.5.24",
     "react": "19.0.0",
     "react-dom": "19.0.0"

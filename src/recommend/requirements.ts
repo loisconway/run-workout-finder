@@ -40,12 +40,13 @@ function repLength(step: WorkoutStep): { meters: number; isEstimate: boolean } {
 }
 
 /** Preferred candidate shapes per step kind, best-first. */
-function acceptableTypesFor(step: WorkoutStep, lengthM: number): RouteType[] {
+function acceptableTypesFor(step: WorkoutStep): RouteType[] {
   if (step.kind === "interval") {
-    // Short, fast reps: a straight is ideal, an out-and-back next, then loops.
-    if (lengthM <= 600) return ["straight", "out_and_back", "loop", "repeated_circuit"];
-    if (lengthM <= 1200) return ["straight", "loop", "out_and_back", "repeated_circuit"];
-    return ["loop", "straight", "repeated_circuit", "out_and_back"];
+    // Loop first (no turnaround), then a lapped circuit, then a straight long
+    // enough to hold the whole rep, then an out-and-back (a 180° at speed every
+    // rep). The `rep_shape` scoring dimension refines this — it demotes a loop
+    // too tight to sprint round, and a straight too short not to shuttle.
+    return ["loop", "repeated_circuit", "straight", "out_and_back"];
   }
   if (step.kind === "tempo") return ["loop", "straight", "out_and_back", "repeated_circuit"];
   return ["loop", "out_and_back", "straight", "repeated_circuit"];
@@ -65,7 +66,7 @@ function segmentRequirement(step: WorkoutStep): SegmentRequirement {
     lengthIsEstimate: isEstimate,
     toleranceMeters: toleranceFor(meters, isEstimate),
     repetitions: step.repeat,
-    acceptableTypes: acceptableTypesFor(step, meters),
+    acceptableTypes: acceptableTypesFor(step),
     // Reps want flat ground; steady/tempo tolerate a little more.
     maxAvgGradePercent: step.kind === "interval" ? 2 : 3.5,
     minSurface: "loose", // accept anything down to loose; unknown always ok

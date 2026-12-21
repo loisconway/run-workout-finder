@@ -75,6 +75,19 @@ export const SCORING_DIMENSIONS: readonly ScoringDimension[] = [
     ],
   },
   {
+    key: "rep_shape",
+    title: "Rep shape (turning at speed)",
+    description:
+      "Does running the rep force a hard 180° turnaround or a tight bend *at " +
+      "speed*? Stated preference: a loop (no reversal) beats a straight long " +
+      "enough to hold the whole rep, which beats an out-and-back (reverses " +
+      "every rep). A loop too tight to sprint round is demoted by bend radius; " +
+      "a straight too short to avoid shuttling is treated like an out-and-back. " +
+      "Distinct from `simplicity` (a small circle is geometrically simple) and " +
+      "`execution` (an out-and-back route run `direct` still reverses mid-rep).",
+    inputs: ["candidate.type", "candidate.execution.best.kind", "candidate.distanceMeters"],
+  },
+  {
     key: "traffic",
     title: "Traffic exposure",
     description:

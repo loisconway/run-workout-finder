@@ -100,6 +100,9 @@ export function sessionUnitMeters(
  * Deliberately NOT collapsed: `execution` (composition cleanliness) vs
  * `length_fit` (raw distance proximity); `simplicity` (shape) vs
  * `interruptions` (stopping); `traffic` (exposure) vs `interruptions`;
+ * `rep_shape` (turning 180° / running a tight bend *at speed*) vs `simplicity`
+ * (a small circle is geometrically simple but bad to sprint round) and vs
+ * `execution` (an out-and-back route run `direct` still reverses mid-rep);
  * `green_context` vs route quality.
  */
 export type ScoringDimensionKey =
@@ -108,6 +111,7 @@ export type ScoringDimensionKey =
   | "flatness"
   | "simplicity"
   | "interruptions"
+  | "rep_shape"
   | "traffic"
   | "surface"
   | "green_context"

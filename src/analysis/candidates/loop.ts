@@ -5,6 +5,7 @@ import {
   type RouteCandidate,
   bboxContains,
   bboxPad,
+  bearingDegrees,
   haversineMeters,
   ringAreaSqM,
 } from "@/core";
@@ -13,9 +14,10 @@ import {
   centroid,
   dedupeCandidates,
   isRunnableEdge,
-  loopCompactness,
+  nodeChain,
   stitchGeometry,
 } from "./shared";
+import { MinHeap } from "@/analysis/graph/min-heap";
 
 export interface LoopSearchOptions {
   /** Generate loops with a circuit anywhere in this range, metres. */
@@ -23,13 +25,14 @@ export interface LoopSearchOptions {
   maxMeters: number;
   /** Interval distance one rep should cover — passed through to `execution`. */
   targetPerRepMeters: number;
-  /** Max directed edges in a loop (keeps cycles simple). */
-  maxEdges?: number;
   /** Loops recorded per seed node before the search moves on. */
   maxLoopsPerSeed?: number;
-  /** Seed nodes to try (already nearest-first). */
+  /** Seed nodes to try, after spreading them out across the search area. */
   maxSeeds?: number;
-  /** Global DFS step budget — the search is deterministic and bounded. */
+  /**
+   * Global budget of settled nodes across every shortest-path search — the
+   * search is deterministic and bounded.
+   */
   stepBudget?: number;
   /**
    * Reject folded/degenerate loops: enclosed-area ÷ perimeter must exceed this
@@ -42,10 +45,20 @@ export interface LoopSearchOptions {
   repetitionsHint?: number;
 }
 
+/** Compass sectors × outbound-distance bands used to pick turnaround points. */
+const TURN_SECTORS = 8;
+const TURN_BANDS = [0.2, 0.3, 0.4] as const; // × maxMeters for the outbound leg
+
 /**
- * `loop` candidates: simple cycles of about the target length. This is a
- * deliberately un-optimised bounded depth-first search — enough to learn
- * whether usable loops exist in real data, not a polished loop planner.
+ * `loop` candidates: simple cycles of about the target length.
+ *
+ * Built as *out via one way, back via another*: from a seed, a shortest-path
+ * tree picks turnaround points spread by bearing and distance; each loop is
+ * the shortest path out to a turnaround plus the shortest path back that may
+ * not reuse any node or way of the outbound leg. That is a simple cycle by
+ * construction and costs a handful of bounded Dijkstra runs per seed — unlike
+ * an exhaustive cycle DFS, which on a dense street grid spends its whole
+ * budget fanning out from the first seed without ever closing a loop.
  *
  * Constraints that keep loops sane:
  *  - a simple cycle (no repeated node except start = end)
@@ -59,106 +72,163 @@ export function findLoopCandidates(
   anchor: LatLng,
   options: LoopSearchOptions,
 ): RouteCandidate[] {
-  const maxEdges = options.maxEdges ?? 22;
-  const maxLoopsPerSeed = options.maxLoopsPerSeed ?? 4;
-  const maxSeeds = options.maxSeeds ?? 45;
-  const stepBudget = options.stepBudget ?? 160_000;
+  const maxLoopsPerSeed = options.maxLoopsPerSeed ?? 6;
+  const maxSeeds = options.maxSeeds ?? 80;
+  const stepBudget = options.stepBudget ?? 1_500_000;
   const minRatio = options.minAreaPerimeterRatio ?? 2;
 
   const lower = options.minMeters;
   const upper = options.maxMeters;
+  // Seeds closer than this mostly rediscover each other's loops.
+  const seedSpacing = Math.max(60, upper / 5);
 
   const found: RouteCandidate[] = [];
   const seenCycles = new Set<string>();
   let steps = 0;
 
-  /** Run the bounded cycle DFS from `seeds`, only traversing allowed edges. */
-  const runSearch = (
-    seeds: string[],
+  /**
+   * Bounded Dijkstra by true length from `fromId`, over allowed runnable edges,
+   * skipping blocked nodes / ways. Stops at `toId` when given.
+   */
+  const shortestTree = (
+    fromId: string,
+    maxMeters: number,
     allowEdge: (e: GraphEdge) => boolean,
-  ): void => {
-   for (const seedId of seeds) {
-    const seed = graph.nodes.get(seedId);
-    if (!seed || steps >= stepBudget) continue;
-
-    let loopsHere = 0;
-    const usedSources = new Set<string>();
-    const visited = new Set<string>([seedId]);
-
-    const recordLoop = (edgeIds: string[]): void => {
-      const sourceKey = [...new Set(edgeIds.map((id) => graph.edges.get(id)!.sourceEdgeId))]
-        .sort()
-        .join("|");
-      if (seenCycles.has(sourceKey)) return;
-
-      const geom = stitchGeometry(graph, edgeIds);
-      const perimeter = geom.reduce(
-        (acc, p, i) => (i === 0 ? 0 : acc + haversineMeters(geom[i - 1]!, p)),
-        0,
-      );
-      const area = ringAreaSqM(geom);
-      if (perimeter === 0 || area / perimeter < minRatio) return; // folded / degenerate
-
-      seenCycles.add(sourceKey);
-      loopsHere++;
-      found.push(
-        buildCandidate({
-          id: `loop:${seedId}:${edgeIds.length}:${Math.round(perimeter)}`,
-          type: "loop",
-          graph,
-          edgeIds,
-          anchor,
-          targetPerRepMeters: options.targetPerRepMeters,
-          repeatsSupported: Math.max(1, options.repetitionsHint ?? 1),
-        }),
-      );
-    };
-
-    const visit = (nodeId: string, edgeIds: string[], length: number): void => {
-      if (loopsHere >= maxLoopsPerSeed || steps >= stepBudget) return;
-      const node = graph.nodes.get(nodeId);
-      if (!node) return;
-
-      for (const outId of node.outEdgeIds) {
-        if (loopsHere >= maxLoopsPerSeed || steps >= stepBudget) return;
-        steps++;
+    blockedNodes?: Set<string>,
+    blockedSources?: Set<string>,
+    toId?: string,
+  ): { dist: Map<string, number>; prevEdge: Map<string, string> } => {
+    const dist = new Map<string, number>([[fromId, 0]]);
+    const prevEdge = new Map<string, string>();
+    const settled = new Set<string>();
+    const heap = new MinHeap();
+    heap.push(fromId, 0);
+    while (heap.size > 0 && steps < stepBudget) {
+      const { key: u, priority: du } = heap.pop()!;
+      if (settled.has(u)) continue;
+      settled.add(u);
+      steps++;
+      if (u === toId) break;
+      for (const outId of graph.nodes.get(u)?.outEdgeIds ?? []) {
         const edge = graph.edges.get(outId);
         if (!edge || !isRunnableEdge(edge) || !allowEdge(edge)) continue;
-        if (usedSources.has(edge.sourceEdgeId)) continue;
-
-        const nextLen = length + edge.lengthMeters;
-        if (nextLen > upper) continue;
-
-        if (edge.toNodeId === seedId) {
-          if (edgeIds.length + 1 >= 3 && nextLen >= lower) {
-            recordLoop([...edgeIds, outId]);
-          }
-          continue;
+        if (blockedNodes?.has(edge.toNodeId) || blockedSources?.has(edge.sourceEdgeId)) continue;
+        const d = du + edge.lengthMeters;
+        if (d > maxMeters) continue;
+        if (d < (dist.get(edge.toNodeId) ?? Number.POSITIVE_INFINITY)) {
+          dist.set(edge.toNodeId, d);
+          prevEdge.set(edge.toNodeId, outId);
+          heap.push(edge.toNodeId, d);
         }
-        if (visited.has(edge.toNodeId)) continue;
-        if (edgeIds.length + 1 >= maxEdges) continue;
-
-        // Prune: can we still close the loop within budget?
-        const straightHome = haversineMeters(
-          graph.nodes.get(edge.toNodeId)!.at,
-          seed.at,
-        );
-        if (nextLen + straightHome > upper) continue;
-
-        visited.add(edge.toNodeId);
-        usedSources.add(edge.sourceEdgeId);
-        visit(edge.toNodeId, [...edgeIds, outId], nextLen);
-        visited.delete(edge.toNodeId);
-        usedSources.delete(edge.sourceEdgeId);
       }
-    };
+    }
+    return { dist, prevEdge };
+  };
 
-    visit(seedId, [], 0);
-   }
+  const pathTo = (prevEdge: Map<string, string>, fromId: string, toId: string): string[] => {
+    const edgeIds: string[] = [];
+    let cursor = toId;
+    while (cursor !== fromId) {
+      const id = prevEdge.get(cursor);
+      if (!id) return [];
+      edgeIds.unshift(id);
+      cursor = graph.edges.get(id)!.fromNodeId;
+    }
+    return edgeIds;
+  };
+
+  const recordLoop = (seedId: string, edgeIds: string[]): boolean => {
+    const sourceKey = [...new Set(edgeIds.map((id) => graph.edges.get(id)!.sourceEdgeId))]
+      .sort()
+      .join("|");
+    if (seenCycles.has(sourceKey)) return false;
+
+    const geom = stitchGeometry(graph, edgeIds);
+    const perimeter = geom.reduce(
+      (acc, p, i) => (i === 0 ? 0 : acc + haversineMeters(geom[i - 1]!, p)),
+      0,
+    );
+    const area = ringAreaSqM(geom);
+    if (perimeter === 0 || area / perimeter < minRatio) return false; // folded / degenerate
+
+    seenCycles.add(sourceKey);
+    found.push(
+      buildCandidate({
+        id: `loop:${seedId}:${edgeIds.length}:${Math.round(perimeter)}`,
+        type: "loop",
+        graph,
+        edgeIds,
+        anchor,
+        targetPerRepMeters: options.targetPerRepMeters,
+        repeatsSupported: Math.max(1, options.repetitionsHint ?? 1),
+      }),
+    );
+    return true;
+  };
+
+  /** Turnaround nodes: per (bearing sector, distance band), the closest fit. */
+  const turnarounds = (seedAt: LatLng, dist: Map<string, number>): string[] => {
+    const best = new Map<string, { id: string; miss: number }>();
+    for (const [id, d] of dist) {
+      if (d === 0) continue;
+      const at = graph.nodes.get(id)!.at;
+      const sector = Math.floor(
+        (((bearingDegrees(seedAt, at) % 360) + 360) % 360) / (360 / TURN_SECTORS),
+      );
+      TURN_BANDS.forEach((band, b) => {
+        const miss = Math.abs(d - band * upper);
+        if (miss > band * upper * 0.5) return;
+        const key = `${sector}:${b}`;
+        const cur = best.get(key);
+        if (!cur || miss < cur.miss || (miss === cur.miss && id < cur.id)) {
+          best.set(key, { id, miss });
+        }
+      });
+    }
+    return [...best.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v.id);
+  };
+
+  /** Build loops through `seeds`, only traversing allowed edges. */
+  const runSearch = (seeds: string[], allowEdge: (e: GraphEdge) => boolean): void => {
+    for (const seedId of spreadSeeds(graph, seeds, seedSpacing, maxSeeds, allowEdge)) {
+      const seed = graph.nodes.get(seedId);
+      if (!seed || steps >= stepBudget) continue;
+
+      const out = shortestTree(seedId, upper / 2, allowEdge);
+      let loopsHere = 0;
+      for (const turnId of turnarounds(seed.at, out.dist)) {
+        if (loopsHere >= maxLoopsPerSeed || steps >= stepBudget) break;
+        const outbound = pathTo(out.prevEdge, seedId, turnId);
+        if (outbound.length === 0) continue;
+        const outLen = out.dist.get(turnId)!;
+
+        // Back to the seed without touching the outbound leg.
+        const blockedNodes = new Set(nodeChain(graph, outbound));
+        blockedNodes.delete(seedId);
+        blockedNodes.delete(turnId);
+        const blockedSources = new Set(
+          outbound.map((id) => graph.edges.get(id)!.sourceEdgeId),
+        );
+        const back = shortestTree(
+          turnId,
+          upper - outLen,
+          allowEdge,
+          blockedNodes,
+          blockedSources,
+          seedId,
+        );
+        const backLen = back.dist.get(seedId);
+        if (backLen === undefined || outLen + backLen < lower) continue;
+        const inbound = pathTo(back.prevEdge, turnId, seedId);
+        const edgeIds = [...outbound, ...inbound];
+        if (edgeIds.length < 3) continue;
+        if (recordLoop(seedId, edgeIds)) loopsHere++;
+      }
+    }
   };
 
   // Pass 1 — the general search over every nearby seed.
-  runSearch(seedNodeIds.slice(0, maxSeeds), () => true);
+  runSearch(seedNodeIds, () => true);
 
   // Pass 2 — for the green spaces nearest the anchor, a search that may only
   // use edges *inside that space*: the best loop that never leaves the park.
@@ -190,11 +260,42 @@ export function findLoopCandidates(
         inSpaceSeeds.push(node.id);
       }
     }
-    runSearch(inSpaceSeeds.slice(0, maxSeeds), (e) => e.greenSpaceId === space.id);
+    runSearch(inSpaceSeeds, (e) => e.greenSpaceId === space.id);
   }
 
   found.sort((a, b) => loopRank(a) - loopRank(b));
   return clusterLoops(dedupeCandidates(found), options.clusterMeters ?? 90);
+}
+
+/**
+ * Thin a nearest-first seed list so no two kept seeds sit within `spacing` of
+ * each other — loops get grown across the whole search area, not just from the
+ * few nodes right next to the anchor. A seed needs two usable neighbours: a
+ * dead end can never be on a loop.
+ */
+function spreadSeeds(
+  graph: RoutableGraph,
+  seeds: string[],
+  spacing: number,
+  max: number,
+  allowEdge: (e: GraphEdge) => boolean,
+): string[] {
+  const kept: Array<{ id: string; at: LatLng }> = [];
+  for (const id of seeds) {
+    if (kept.length >= max) break;
+    const node = graph.nodes.get(id);
+    if (!node) continue;
+    const at = node.at;
+    const neighbours = new Set<string>();
+    for (const outId of node.outEdgeIds) {
+      const e = graph.edges.get(outId);
+      if (e && isRunnableEdge(e) && allowEdge(e)) neighbours.add(e.toNodeId);
+    }
+    if (neighbours.size < 2) continue;
+    if (kept.some((k) => haversineMeters(k.at, at) < spacing)) continue;
+    kept.push({ id, at });
+  }
+  return kept.map((k) => k.id);
 }
 
 function bboxesOverlap(

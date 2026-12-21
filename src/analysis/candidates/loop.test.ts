@@ -8,6 +8,7 @@ import {
 } from "@test/fixtures/synthetic";
 import { loopOpts } from "@test/fixtures/candidates";
 import { findLoopCandidates } from "./loop";
+import { seedsNearAnchor } from "./shared";
 
 const opts = loopOpts(800, 64);
 
@@ -127,6 +128,25 @@ describe("findLoopCandidates", () => {
     expect(found.length).toBeGreaterThanOrEqual(1);
     expect(found[0]!.greenSpace?.name).toBe("Central Park");
     expect(found[0]!.greenSpace!.coverage).toBeGreaterThanOrEqual(0.99);
+  });
+
+  it("finds loops across a dense grid even when the nearest seed is a dead end", () => {
+    // Regression: an exhaustive cycle DFS spent its whole budget fanning out
+    // from the first seed and never closed a loop on a dense real street grid.
+    const spec = gridSpec(14, 14, 100);
+    spec.nodes.spur = pt(-60, -60);
+    spec.edges.push({ from: "spur", to: "n0_0" });
+    const graph = buildSyntheticGraph(spec);
+    const seeds = seedsNearAnchor(graph, pt(-60, -60), 2000); // "spur" first
+    const found = findLoopCandidates(graph, seeds, pt(-60, -60), opts);
+
+    expect(found.length).toBeGreaterThanOrEqual(3);
+    const starts = new Set(found.map((c) => `${c.startPoint.lat.toFixed(5)},${c.startPoint.lng.toFixed(5)}`));
+    expect(starts.size).toBeGreaterThanOrEqual(2); // grown from more than one seed
+    for (const c of found) {
+      expect(c.distanceMeters).toBeGreaterThanOrEqual(736);
+      expect(c.distanceMeters).toBeLessThanOrEqual(864);
+    }
   });
 
   it("returns nothing for an empty graph", () => {

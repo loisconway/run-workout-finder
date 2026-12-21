@@ -24,6 +24,19 @@ export interface ScoringProfile {
     executionBand: Record<RepetitionQuality, number>;
     /** Extra sub-score penalty for a non-`direct` execution kind. */
     executionKindPenalty: Record<ExecutionStrategyKind, number>;
+    /** `rep_shape` knobs — turning 180° / running a tight bend at speed. */
+    repShape: {
+      /** Loop bend radius (m) at/above which a loop is fine at speed. */
+      comfortableLoopRadiusMeters: number;
+      /** Lowest a very tight loop can score. */
+      loopFloor: number;
+      /** A straight long enough to hold the whole rep (execution `direct`). */
+      straightDirect: number;
+      /** A straight too short → rep shuttled back and forth. */
+      shuttledStraight: number;
+      /** An out-and-back route (reverses 180° at speed every rep). */
+      outAndBackRoute: number;
+    };
     /** Grade (percentage points) over the requirement's budget at which flatness hits 0. */
     flatnessZeroAtOver: number;
     /** Green sub-score for: no green space; a fully-covering discouraged (cemetery) route. */
@@ -47,8 +60,19 @@ const SHARED_PARAMS: ScoringProfile["params"] = {
   executionKindPenalty: {
     direct: 0,
     multi_lap: 0.05,
-    out_and_back: 0.12,
+    // The turnaround cost now lives in `rep_shape`; this keeps only the
+    // "judge the half-distance / manage the shuttle" bit.
+    out_and_back: 0.06,
     partial_lap: 0.15,
+  },
+  repShape: {
+    comfortableLoopRadiusMeters: 55, // ~345 m loop; a 400 m loop is comfortable
+    // Runner preference (2026-10-12): loops clearly over straights and
+    // out-and-backs. Only a very tight loop (< ~200 m) drops below a straight.
+    loopFloor: 0.2,
+    straightDirect: 0.65,
+    shuttledStraight: 0.25,
+    outAndBackRoute: 0.15,
   },
   flatnessZeroAtOver: 5,
   greenNeutral: 0.55,
@@ -71,6 +95,7 @@ export const INTERVALS_PROFILE: ScoringProfile = {
     flatness: 0.16,
     simplicity: 0.14,
     interruptions: 0.16,
+    rep_shape: 0.2,
     traffic: 0.12,
     surface: 0.03,
     green_context: 0.05,
@@ -94,6 +119,9 @@ export const TEMPO_PROFILE: ScoringProfile = {
     flatness: 0.12,
     simplicity: 0.18,
     interruptions: 0.22,
+    // Continuous effort: an out-and-back is one turn total, not one per rep —
+    // but the runner still prefers a loop to running up and down a line.
+    rep_shape: 0.12,
     traffic: 0.14,
     surface: 0.03,
     green_context: 0.06,

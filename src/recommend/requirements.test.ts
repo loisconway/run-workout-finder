@@ -21,9 +21,11 @@ describe("translateWorkout", () => {
     expect(req.primarySegment!.repetitions).toBe(5);
   });
 
-  it("prefers a straight venue for short reps, and prioritises repeatability", () => {
+  it("prefers a loop venue for reps (no turnaround), then straight before out-and-back", () => {
     const req = translateWorkout(classic5x800, { anchor });
-    expect(req.primarySegment!.acceptableTypes[0]).toBe("straight");
+    const types = req.primarySegment!.acceptableTypes;
+    expect(types[0]).toBe("loop");
+    expect(types.indexOf("straight")).toBeLessThan(types.indexOf("out_and_back"));
     expect(req.primarySegment!.prioritiseRepeatability).toBe(true);
   });
 

@@ -91,6 +91,34 @@ describe("interruptions", () => {
   });
 });
 
+describe("rep_shape", () => {
+  const rs = INTERVALS_PROFILE.params.repShape;
+
+  it("a full-length straight (direct) scores high; a shuttled straight scores low", () => {
+    expect(sub("rep_shape")).toBe(rs.straightDirect); // makeCandidate = straight / direct
+    const shuttled = sub("rep_shape", {
+      execution: {
+        ...makeCandidate().execution,
+        best: { ...makeCandidate().execution.best, kind: "out_and_back" },
+      },
+    });
+    expect(shuttled).toBe(rs.shuttledStraight);
+  });
+
+  it("an out-and-back route is the worst shape, whatever the execution", () => {
+    expect(sub("rep_shape", { type: "out_and_back" })).toBe(rs.outAndBackRoute);
+  });
+
+  it("a roomy loop beats a full straight; a tight loop is demoted below one", () => {
+    const roomy = sub("rep_shape", { type: "loop", distanceMeters: 600 });
+    const tight = sub("rep_shape", { type: "loop", distanceMeters: 180 });
+    expect(roomy).toBe(1);
+    expect(roomy).toBeGreaterThan(rs.straightDirect);
+    expect(tight).toBeLessThan(rs.straightDirect);
+    expect(tight).toBeGreaterThanOrEqual(rs.loopFloor);
+  });
+});
+
 describe("traffic", () => {
   it("full when traffic-free, lower alongside a medium road", () => {
     expect(sub("traffic")).toBe(1);

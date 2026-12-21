@@ -12,6 +12,19 @@ export interface OverpassClientOptions {
   timeoutMs: number;
   /** Injectable for tests. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /** Injectable for tests, to skip real backoff waits. Defaults to setTimeout. */
+  delayImpl?: (ms: number) => Promise<void>;
+}
+
+/** Backoff before each retry, ms. Only `upstream_rate_limited` (Overpass HTTP 429/504,
+ * both meaning "busy, try later") is retried — never on malformed responses or our own
+ * timeout. A single retry, since `timeoutMs` bounds each attempt and the session
+ * route's `maxDuration` bounds the whole request across all attempts — two full
+ * `timeoutMs`-length attempts can already approach that budget. */
+const RETRY_BACKOFF_MS = [500];
+
+function defaultDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
@@ -21,12 +34,24 @@ export interface OverpassClientOptions {
  */
 export class OverpassClient implements OverpassGateway {
   private readonly fetchImpl: typeof fetch;
+  private readonly delayImpl: (ms: number) => Promise<void>;
 
   constructor(private readonly opts: OverpassClientOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.delayImpl = opts.delayImpl ?? defaultDelay;
   }
 
   async query(overpassQL: string): Promise<Result<unknown>> {
+    for (let attempt = 0; ; attempt++) {
+      const result = await this.doQuery(overpassQL);
+      if (result.ok || result.error.kind !== "upstream_rate_limited") return result;
+      const backoff = RETRY_BACKOFF_MS[attempt];
+      if (backoff === undefined) return result;
+      await this.delayImpl(backoff);
+    }
+  }
+
+  private async doQuery(overpassQL: string): Promise<Result<unknown>> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs);
     try {

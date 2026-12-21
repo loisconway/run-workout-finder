@@ -42,7 +42,7 @@ describe("recommend — unit behaviour", () => {
     });
     const out = recommend([steep, good], spatial, { profile: "intervals" });
     expect(out[0]!.candidate.id).toBe("good");
-    expect(out[0]!.score.dimensions).toHaveLength(10);
+    expect(out[0]!.score.dimensions).toHaveLength(11);
     expect(out[0]!.score.total).toBeGreaterThan(out[1]!.score.total);
     expect(out[0]!.reasons.length).toBeGreaterThan(0);
   });
@@ -70,7 +70,7 @@ describe("recommend — NW London fixture, scenario A (5×800, 1 min rec, flat)"
     for (const r of ranked.slice(0, 10)) {
       expect(r.score.dimensions.map((d) => d.key)).toEqual([
         "execution", "length_fit", "flatness", "simplicity", "interruptions",
-        "traffic", "surface", "green_context", "proximity", "recovery",
+        "rep_shape", "traffic", "surface", "green_context", "proximity", "recovery",
       ]);
       expect(r.score.total).toBeGreaterThan(0);
       expect(r.score.total).toBeLessThanOrEqual(100);

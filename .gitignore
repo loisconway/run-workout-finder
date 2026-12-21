@@ -13,3 +13,6 @@ next-env.d.ts
 
 # dev tooling output (candidate-search GeoJSON + viewer)
 /.dev-output
+
+# local Claude Code settings
+/.claude/settings.local.json

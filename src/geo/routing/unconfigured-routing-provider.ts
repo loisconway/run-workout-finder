@@ -8,11 +8,13 @@ import {
 } from "@/core";
 
 /**
- * Placeholder `RoutingProvider`. Phase 0 ships the interface but no hosted
- * integration — the product's core (interval-venue discovery) does NOT use
- * routing at all; that is done by our own graph search. A real provider
- * (OpenRouteService / GraphHopper / self-hosted) is slotted in later, only for
- * warm-up and cool-down routing.
+ * Default `RoutingProvider` for the composition root. The product's core
+ * (interval-venue discovery) does NOT use routing at all; that is done by our
+ * own graph search. Warm-up / cool-down routing IS implemented, by
+ * `GraphRoutingProvider` (routing on our own `RoutableGraph`) — but that is
+ * area-scoped and built per request by the session planner, not wired here. A
+ * hosted provider (OpenRouteService / GraphHopper / self-hosted) could replace
+ * it behind this same port later.
  */
 export class UnconfiguredRoutingProvider implements RoutingProvider {
   async route(_from: LatLng, _to: LatLng): Promise<Result<RoutePlan>> {

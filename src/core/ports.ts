@@ -61,6 +61,11 @@ export interface Geocoder {
 export interface RoutePlan {
   path: Path;
   distanceMeters: number;
+  /**
+   * Approximate time to cover the route, seconds. For warm-up / cool-down this
+   * is an easy-running estimate from an assumed pace — treat as a guide.
+   */
+  estimatedDurationSeconds: number;
 }
 
 export interface RoutingProvider {

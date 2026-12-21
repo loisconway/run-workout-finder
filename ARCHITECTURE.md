@@ -176,8 +176,8 @@ the AI layer.
 | Overpass transport | `OverpassGateway` | `OverpassClient` | POST + timeout + typed errors only |
 | Elevation | `ElevationProvider` | `OpenTopoDataProvider` | expect to self-host a dataset later |
 | Geocoding | `Geocoder` | `NominatimGeocoder` | forward + reverse; usage policy applies |
-| Routing (warm-up/cool-down only) | `RoutingProvider` | `UnconfiguredRoutingProvider` | intentionally errors; not needed by core |
-| Map tiles | `MapController` / `resolveMapProviderConfig` | — (Phase 1) | vector only, provider key via env |
+| Routing (warm-up/cool-down only) | `RoutingProvider` | `GraphRoutingProvider` (Dijkstra over our own `RoutableGraph`) | area-scoped, built per request by the session planner; `UnconfiguredRoutingProvider` stays the container default. A hosted vendor could replace it behind the port. |
+| Map tiles | `MapController` / `resolveMapProviderConfig` | `MapLibreMapController` (MapLibre GL + MapTiler style) | vector only; style URL (with key) resolved server-side, passed to the client; key is public + domain-restricted |
 | NL workout parsing | — | — (Phase ≥ 5) | Anthropic; produces `Workout`, never touches the engine |
 
 Environment variables: see `.env.example`. Read once, validated and frozen, via
@@ -210,7 +210,7 @@ enumerates `straight`, `out_and_back` and `loop` candidates near the anchor.
 ```
 seedsNearAnchor ──► straight   (walk.ts: greedy "straightest continuation")
                 ├─► out_and_back (half-length outbound leg + its reverse)
-                └─► loop        (bounded DFS for simple cycles)
+                └─► loop        (out via one shortest path, back via a disjoint one)
       ──► per-type dedupe (underlying-way Jaccard) ──► provisional ordering ──► limit
 ```
 
@@ -297,14 +297,20 @@ Decisions:
   `greenSpaceId` it sits in (point-in-ring on the edge midpoint). Candidate
   metadata gains `greenSpace` = `{ id, name, kind, coverage }` (coverage by
   length). Loop search runs a **second, green-space-constrained pass** — for
-  each park near the anchor, a DFS that may only use edges inside it — so the
+  each park near the anchor, a loop search that may only use edges inside it — so the
   best "never leaves the park" loop is always found, and loop ranking puts
   `coverage ≥ 0.9` above generic traffic-free. Straight / out-and-back get a
   smaller bump for running through a park.
 - **Legality filter holds**: edges are dropped at normalisation; candidate
   search additionally refuses `runnability === "disallowed"` / `access === "no"`.
-- The search is **bounded** — loop DFS has an explicit step budget — so a dense
-  urban graph can never blow up.
+- The search is **bounded** — loop search has an explicit budget of settled
+  nodes — so a dense urban graph can never blow up.
+- Loops are built *out-and-return*: from seeds spread across the search area
+  (dead ends skipped), a shortest-path tree picks turnaround points by bearing ×
+  distance band; the loop is the path out plus the shortest path back that may
+  not reuse an outbound node or way. (2026-10-12: replaced an exhaustive cycle
+  DFS that spent its whole budget on the first seed of the NW London fixture and
+  returned **zero** loops, so every session was a straight / out-and-back.)
 - `find-candidates.ts` also exposes `findCandidatesDetailed` returning raw
   per-type counts, used by the dev tool and the evaluation.
 
@@ -318,17 +324,100 @@ Validation tooling (dev-only, never bundled):
 - Developer test location lives in `test/fixtures/real/dev-location.ts`, only
   under `test/`, never imported by `src/`.
 
+## 5c. Phase 3 — session planning (implemented, MVP)
+
+The product output is a **complete runnable session**, not a list of venues:
+
+```
+START → warm-up route → VENUE → N × (work · recovery) → cool-down route → END
+```
+
+- **`core/session.ts`** — `SessionPlan`: `start`, `end` (defaults to `start` —
+  a session need not finish where it began), optional `warmup` / `cooldown`
+  `SessionRouteLeg`s (each keeps the *requested* distance separate from the
+  *routed* distance), an optional `SessionVenue`, an ordered `SessionSection[]`
+  (`kind` = `warmup` / `work` / `recovery` / `cooldown`, `sequence`, `label`,
+  `geometry`, `distanceMeters`, `estimatedDurationSeconds`, `distanceIsEstimate`,
+  `retracesPreviousGeometry`), `totals`, and one stitched `geometry`.
+- **`RoutingProvider` is now implemented** — `analysis/routing/shortest-path.ts`
+  is a pure Dijkstra over the `RoutableGraph`; `geo/routing/GraphRoutingProvider`
+  wraps it (nearest-node snapping + an easy-jog duration estimate) behind the
+  port. `RoutePlan` gained `estimatedDurationSeconds`. No hosted vendor; the
+  domain never sees the routing implementation.
+- **Candidate geometry → workout geometry** — `recommend/session/assemble-session`
+  (pure, sync; routes passed in) emits one `work` section per rep from
+  `candidate.execution.best` (`direct` / `multi_lap` / `out_and_back` /
+  `partial_lap`), and recovery sections that reuse venue ground (jog back / keep
+  going round), flagged `retracesPreviousGeometry`.
+- **Distance accounting is deliberate** (`docs/session-plan.md`): routed distance
+  for the legs; `Σ execution.coveredMeters` for work (a 400 m loop × 2 = 800 m);
+  `(reps − 1) × recovery space` for recovery; the venue line emitted once per rep
+  so shared ground is never double counted.
+- **Venue vs warm-up** — the venue is chosen on **interval-route score alone**
+  (the best route in the search area). `services/session-planner` then routes the
+  warm-up to that venue; the requested warm-up distance is not a selection
+  factor (only an exact-score tie-break, and a venue no warm-up can reach is
+  skipped). The fetch envelope (`SESSION_SEARCH_ENVELOPE_MARGIN_M`) is the only
+  "within reach" bound — it is **not** the routed warm-up distance.
+- **Diagnostic** — `npm run dev:session [-- --target 400 --reps 10 --recovery
+  200m --warmup 1000 --cooldown 3000 --profile tempo]` prints the `SESSION PLAN`
+  block and writes `.dev-output/session.geojson` (one labelled Feature per
+  section) + a self-contained `session-viewer.html`.
+- **Deferred**: warm-up / cool-down as any real selection input; padding legs to
+  an exact distance; a hosted routing vendor; elevation enrichment in the HTTP
+  path; recovery-geometry precision; non-interval session shapes; turn-by-turn
+  cues.
+
+## 5d. Phase 4 — the product UI (implemented, MVP)
+
+A mobile-first page: a **structured form** (start location + rep distance / count
+/ recovery / warm-up / cool-down / profile) → the **top 3 distinct session
+options**, each on its own MapLibre map, browsable as a swipe carousel.
+
+- **Backend seam** — `POST /api/session` and `GET /api/geocode` (`src/app/api/`).
+  Each route is a thin Next shell over a testable core in `src/services/`
+  (`handleSessionRequest`, `handleGeocodeRequest`) that takes injected
+  `Services` / a `Geocoder` — no HTTP in the tested code. The browser never
+  calls Overpass / Nominatim / routing directly.
+- **Multi-session planning** — `planSessions` / `planSessionsFromGraph`
+  (`src/services/session-planner.ts`) return `SessionPlan[]`, best-first. Venue
+  order is score-only; the extra filter is **distinctness** — a candidate whose
+  underlying ways overlap an already-chosen venue's by ≥ 0.35 (Jaccard) is
+  skipped. `planSession` / `planSessionFromGraph` are single-result wrappers.
+- **Map** — `maplibre-gl` is pinned to **v4** on purpose: v5/v6 load the
+  tile-parsing Web Worker as a separate ESM module (`import.meta.url`-relative),
+  which Next's webpack does not emit as an asset → the worker 404s and the map
+  renders grey. v4 bundles the worker inline. `MapLibreMapController` (`src/map/`)
+  implements the `MapController` port; `renderSession(plan)` draws one coloured
+  line per `SessionSection`
+  (solid, or dashed where `retracesPreviousGeometry`) + start/finish markers and
+  fits the view. Pure GeoJSON shaping is split into `session-geojson.ts` (no
+  MapLibre import, unit-tested). The style URL — MapTiler, key embedded — is
+  resolved server-side by `resolveMapProviderConfig` and passed to the client as
+  a prop; env stays server-only.
+- **UI** (`src/ui/`, all client except the pure `build-workout.ts`) —
+  `planner-app` (owns the fetch + state), `session-planner-form` (+ a geolocate /
+  search start picker), `session-options-carousel` (native CSS scroll-snap, no
+  library), `session-map-panel` (one map, lazy-initialised via
+  `IntersectionObserver`), `session-summary`.
+- **Deferred**: persistence / saving / sharing; accounts; NL input; editing a
+  plan; picking the start on the map; PWA; turn-by-turn; a candidate-comparison
+  or weight-tuning UI; proxying map tiles; React component / E2E test suite
+  (logic is covered by pure-helper unit tests).
+
 ## 6. What Phase 0/1 deliberately does NOT include
 
 - `repeated_circuit` candidates (short loop lapped N times).
 - Real scorers beyond `length_accuracy` (the reference implementation).
 - An elevation pass over candidates (flatness is required but not yet measured).
 - Turn/junction *quality* weighting — counts exist, scoring of them does not.
-- Any UI, map rendering, or MapLibre dependency.
-- Hosted routing integration.
+- Hosted routing integration (warm-up / cool-down now route on our own graph —
+  see § 5c).
 - Any AI.
 - `fs` / `kv` cache drivers; retries, request coalescing, rate-limit backoff.
 - Persistence, auth, analytics, PWA.
+
+(The UI now exists — see § 5d — but the above still hold.)
 
 ---
 

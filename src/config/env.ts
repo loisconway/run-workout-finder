@@ -55,6 +55,12 @@ export interface AppConfig {
   ai: {
     anthropicApiKey: string | undefined;
   };
+  rateLimit: {
+    sessionMax: number;
+    sessionWindowSeconds: number;
+    geocodeMax: number;
+    geocodeWindowSeconds: number;
+  };
 }
 
 function readConfig(): AppConfig {
@@ -93,6 +99,12 @@ function readConfig(): AppConfig {
     },
     ai: {
       anthropicApiKey: optionalStr("ANTHROPIC_API_KEY"),
+    },
+    rateLimit: {
+      sessionMax: int("RATE_LIMIT_SESSION_MAX", 20),
+      sessionWindowSeconds: int("RATE_LIMIT_SESSION_WINDOW_SECONDS", 60),
+      geocodeMax: int("RATE_LIMIT_GEOCODE_MAX", 60),
+      geocodeWindowSeconds: int("RATE_LIMIT_GEOCODE_WINDOW_SECONDS", 60),
     },
   };
 }

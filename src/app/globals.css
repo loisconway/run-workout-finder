@@ -1,10 +1,22 @@
-/* Phase 0: minimal reset only. The design system arrives with the UI in Phase 1. */
+/* Phase 4: the first real UI. Minimal reset + a small dark design-token set. */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+:root {
+  --bg: #0b0b0f;
+  --surface: #16161c;
+  --surface-2: #1f1f28;
+  --border: #2b2b36;
+  --text: #e8e8ea;
+  --muted: #a0a0ab;
+  --accent: #6366f1;
+  --danger: #f87171;
+  --radius: 10px;
 }
 
 html,
@@ -17,6 +29,364 @@ body {
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
-  background: #0b0b0f;
-  color: #e8e8ea;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* --- app shell --- */
+.app {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+}
+
+.app-header h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.app-header p {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-top: 0.15rem;
+}
+
+.notice {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+.notice p + p {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+code {
+  background: var(--surface-2);
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  font-size: 0.85em;
+}
+
+/* --- form --- */
+.form {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.form fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.85rem;
+  background: var(--surface);
+  /* Fieldsets default to `min-width: min-content`, so one long nowrap line
+     (the picker's place label) widens the fieldset — and the map inside it,
+     which resizes the map mid-drag. */
+  min-width: 0;
+}
+.form legend {
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.form-span2 {
+  grid-column: 1 / -1;
+}
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.form input,
+.form select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  width: 100%;
+}
+.form-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.form-inline input {
+  flex: 1 1 auto;
+  min-width: 4.5rem;
+}
+.form-inline select {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.form-start-chosen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+}
+.form-start-chosen button {
+  color: var(--accent);
+  background: none;
+  border: none;
+  font-size: 0.85rem;
+}
+.form-start button[type="button"] {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  white-space: nowrap;
+}
+.form-results {
+  list-style: none;
+  margin-top: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.form-results li + li {
+  border-top: 1px solid var(--border);
+}
+.form-results button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--surface-2);
+  border: none;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.85rem;
+}
+.form-hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.4rem;
+}
+
+.form-pick {
+  position: relative;
+}
+.form-pick-map {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.form-pick-pin {
+  position: absolute;
+  top: calc(110px - 1.6rem);
+  left: calc(50% - 0.6rem);
+  width: 1.2rem;
+  height: 1.2rem;
+  background: var(--accent);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.form-pick-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.form-pick-footer .form-hint {
+  margin-top: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.form-error,
+.planner-error {
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+.form-submit {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  padding: 0.8rem;
+  font-weight: 600;
+}
+.form-submit:disabled {
+  opacity: 0.6;
+}
+
+/* --- carousel --- */
+.carousel {
+  margin-top: 1.5rem;
+}
+.carousel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+.carousel-head button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 2rem;
+  height: 2rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.carousel-head button:disabled {
+  opacity: 0.35;
+}
+
+.carousel-strip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  gap: 0;
+}
+.carousel-strip::-webkit-scrollbar {
+  display: none;
+}
+.carousel-slide {
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+
+.map-panel {
+  position: relative;
+  width: 100%;
+  height: 320px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.map-panel-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1rem;
+  font-size: 0.8rem;
+  color: var(--danger);
+  background: var(--surface);
+}
+
+.carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: none;
+  background: var(--border);
+  padding: 0;
+}
+.dot-on {
+  background: var(--accent);
+}
+
+/* --- summary --- */
+.summary {
+  padding: 0.85rem 0.2rem 0.2rem;
+  font-size: 0.85rem;
+}
+.summary-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.summary-headline strong {
+  font-size: 1.1rem;
+}
+.summary-tag {
+  font-size: 0.7rem;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0 0.3rem;
+}
+.summary-venue {
+  margin-top: 0.4rem;
+  color: var(--muted);
+}
+.summary-legs {
+  margin-top: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--muted);
+}
+.summary-legs i {
+  opacity: 0.7;
+}
+.summary-sections {
+  list-style: none;
+  margin-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.summary-sections li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.summary-section-label {
+  flex: 1;
+}
+.summary-section-dist {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chip {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.summary-attribution {
+  margin-top: 0.6rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.planner-empty {
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
 }

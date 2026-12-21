@@ -8,7 +8,7 @@
 
 ```
 candidates ──► scoreCandidate(candidate, spatialRequirements, profile)
-                 │  10 pure dimension functions, each → sub-score 0–1 (higher better)
+                 │  11 pure dimension functions, each → sub-score 0–1 (higher better)
                  │  + scoreConfidence  → 0–1  (separate; a small shrink, never a dimension)
                  ▼
              CandidateScore { quality 0–100, confidence 0–1, total 0–100, dimensions[] }
@@ -16,7 +16,7 @@ candidates ──► scoreCandidate(candidate, spatialRequirements, profile)
 recommend(...) ──► RouteRecommendation[]  sorted by total, with reasons + warnings
 ```
 
-- `quality` = weighted mean of the 10 dimension sub-scores × 100.
+- `quality` = weighted mean of the 11 dimension sub-scores × 100.
 - `total` = `quality × (1 − lowConfidencePenalty × (1 − confidence))` — a bounded
   shrink (≤ 12% in the `intervals` profile). **Missing data lowers confidence,
   it does not make a route bad.**
@@ -27,7 +27,7 @@ Files: `scoring/dimensions.ts` (what each measures), `scoring/dimension-scorers.
 (the functions), `scoring/profiles.ts` (weights + knobs), `scoring/score-candidate.ts`
 (assembly), `recommend.ts` (rank + explain), `explain.ts` (reasons + warnings).
 
-## The 10 dimensions — kept deliberately distinct
+## The 11 dimensions — kept deliberately distinct
 
 | Key | Measures | NOT |
 |---|---|---|
@@ -36,6 +36,7 @@ Files: `scoring/dimensions.ts` (what each measures), `scoring/dimension-scorers.
 | `flatness` | Point-estimate gradient vs the requirement's budget | uncertainty (that's confidence) |
 | `simplicity` | Route *shape* — `1 − complexity.score` | stopping / crossings |
 | `interruptions` | Does the rep *flow* — longest clean stretch, road crossings | shape |
+| `rep_shape` | Turning 180° or running a tight bend **at speed** — loop > full-length straight > out-and-back; tight loops and shuttled straights demoted | geometric simplicity (a small circle is simple), or execution composition |
 | `traffic` | Motor traffic run *alongside* the whole time | crossing traffic (that's interruptions) |
 | `surface` | Paved / firm vs loose — low weight | unknown (that's confidence) |
 | `green_context` | Park/rec-ground/common (scaled by coverage); cemetery discouraged | route quality — bounded so it can't rescue a poor route |
@@ -51,6 +52,7 @@ Files: `scoring/dimensions.ts` (what each measures), `scoring/dimension-scorers.
 | `interruptions` | **0.16** | Principle 3 — uninterrupted reps. |
 | `flatness` | **0.16** | Principle 2 — flat when requested. |
 | `simplicity` | **0.14** | Principle 3 — simple route. |
+| `rep_shape` | **0.20** | No 180° / tight bend at speed — a loop clearly first (runner preference), then a straight long enough to hold the whole rep, then an out-and-back. |
 | `traffic` | **0.12** | Principle 4 — minimise traffic exposure. |
 | `length_fit` | **0.08** | Principle 10 — a shorter clean loop is a legitimate alternative, so length is present but light. |
 | `proximity` | **0.06** | Principle 6 — closer helps, but travel for better. Small + gentle curve. |
@@ -60,24 +62,28 @@ Files: `scoring/dimensions.ts` (what each measures), `scoring/dimension-scorers.
 | `lowConfidencePenalty` | 0.12 | Principle 8 — missing data → up to 12% shrink, never more. |
 
 Key `params` (also configurable): execution band scores; a small extra penalty
-for non-`direct` executions (turnaround / lap boundary is a real disruption);
-`greenDiscouragedFloor = 0.35` (a cemetery route keeps this much — Principle 9);
-`proximityHalfMeters = 1300`; `recoveryFloor = 0.3`.
+for non-`direct` executions (lap boundary / shuttle is a real disruption);
+`repShape` = `{ comfortableLoopRadiusMeters: 55, loopFloor: 0.2, straightDirect:
+0.65, shuttledStraight: 0.25, outAndBackRoute: 0.15 }` — a comfortable loop (bend
+radius ≥ 55 m, ≈ a 345 m loop) scores 1.0, a full-length straight 0.65, and both
+tighten from there (only a loop under ~200 m drops below a straight); `greenDiscouragedFloor = 0.35` (a cemetery route keeps this
+much — Principle 9); `proximityHalfMeters = 1300`; `recoveryFloor = 0.3`.
 
 ## The `tempo` profile
 
 One sustained effort, no reps: `length_fit` and `flatness` matter a bit less,
-`simplicity` and `interruptions` a bit more, `recovery` weight 0. Otherwise the
-same dimensions and knobs.
+`simplicity` and `interruptions` a bit more, `recovery` weight 0, and `rep_shape`
+**0.12** — an out-and-back tempo is one turn total, not one per rep, but the
+runner still prefers a loop to running up and down a line. Otherwise the same dimensions and knobs.
 
 ## Reading a breakdown
 
 ```
 # 1  total 90.7  loop 823 m  direct/exact  40 m away
      execution:+0.200(1.00)  length_fit:+0.080(1.00)  flatness:+0.160(1.00)
-     simplicity:+0.081(0.58)  interruptions:+0.160(1.00)  traffic:+0.120(1.00)
-     surface:+0.027(0.90)  green_context:+0.034(0.68)  proximity:+0.058(0.97)
-     recovery:+0.040(1.00)
+     simplicity:+0.081(0.58)  interruptions:+0.160(1.00)  rep_shape:+0.120(1.00)
+     traffic:+0.120(1.00)  surface:+0.027(0.90)  green_context:+0.034(0.68)
+     proximity:+0.058(0.97)  recovery:+0.040(1.00)
      quality 92.3 · confidence 0.85 (elevation sparse, recovery estimated)
 ```
 
@@ -109,5 +115,5 @@ strategy comparison.
 
 Edit `scoring/profiles.ts`: add a `ScoringProfile` to `PROFILES`. Weights are
 relative (normalised at scoring time). `profiles.test.ts` guards that every
-profile weights exactly the 10 documented dimensions and that the `intervals`
+profile weights exactly the documented dimensions and that the `intervals`
 priority ordering holds.

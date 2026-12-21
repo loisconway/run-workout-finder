@@ -103,6 +103,53 @@ const scoreInterruptions: DimFn = ({ candidate, requirement }) => {
   };
 };
 
+// --- rep_shape: hard turnaround / tight bend AT SPEED ----------------
+//
+// Distinct from `simplicity` (a small circle is geometrically simple but nasty
+// to sprint round) and from `execution` (an out-and-back route run `direct`
+// still reverses 180° mid-rep). The runner's stated preference: loop > a
+// straight long enough to hold the whole rep > out-and-back.
+
+const scoreRepShape: DimFn = ({ candidate, profile }) => {
+  const p = profile.params.repShape;
+  const kind = candidate.execution.best.kind;
+
+  // An out-and-back *route*: a 180° reversal at speed every rep, whatever the
+  // execution is labelled (its `path` already doubles back).
+  if (candidate.type === "out_and_back") {
+    return { subScore: p.outAndBackRoute, detail: "out-and-back — 180° turn at speed every rep" };
+  }
+
+  // A loop / lapped circuit: no reversal. The cost is bend radius — a small
+  // loop means running hard around a tight curve.
+  if (candidate.type === "loop" || candidate.type === "repeated_circuit") {
+    const radius = candidate.distanceMeters / (2 * Math.PI);
+    const sub = clamp(
+      p.loopFloor + (1 - p.loopFloor) * (radius / p.comfortableLoopRadiusMeters),
+      p.loopFloor,
+      1,
+    );
+    return {
+      subScore: r2(sub),
+      detail:
+        sub >= 0.99
+          ? `loop, ~${Math.round(radius)} m bend radius — fine at speed`
+          : `loop, ~${Math.round(radius)} m bend radius — tight for fast running`,
+    };
+  }
+
+  // A straight: ideal when the whole rep runs along it in one direction
+  // (execution `direct`). Too short → the runner shuttles (out-and-back or
+  // back-and-forth), which puts the mid-rep turn back.
+  if (kind === "direct") {
+    return { subScore: p.straightDirect, detail: "straight — whole rep one direction, no mid-rep turn" };
+  }
+  return {
+    subScore: p.shuttledStraight,
+    detail: `straight too short — rep shuttled (${kind}), turning mid-rep`,
+  };
+};
+
 // --- traffic: exposure alongside the route ---------------------------
 
 const TRAFFIC_RANK: Record<TrafficExposure, number> = {
@@ -196,6 +243,7 @@ export const DIMENSION_SCORERS: Record<ScoringDimensionKey, DimFn> = {
   flatness: scoreFlatness,
   simplicity: scoreSimplicity,
   interruptions: scoreInterruptions,
+  rep_shape: scoreRepShape,
   traffic: scoreTraffic,
   surface: scoreSurface,
   green_context: scoreGreenContext,
