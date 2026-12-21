@@ -34,6 +34,26 @@ npm run dev     # http://localhost:3000
 The first plan for a new area takes ~10–25 s (a cold Overpass fetch); it is
 cached in memory after.
 
+## Saved sessions (database)
+
+Any session option can be saved, named, and reopened at `/s/<id>`. Storage is
+[libSQL](https://github.com/tursodatabase/libsql) via [Drizzle](https://orm.drizzle.team):
+
+- **Locally** nothing to set up — a SQLite file is created at
+  `.data/run-workout-finder.db` (gitignored) on first save.
+- **Hosted** (serverless platforms have no persistent disk) — create a
+  [Turso](https://turso.tech) database and set `DATABASE_URL="libsql://…"` and
+  `DATABASE_AUTH_TOKEN`.
+- Migrations in `drizzle/` are applied automatically on first use. After
+  changing `src/services/storage/schema.ts`, run `npm run db:generate`.
+
+**Privacy model** (there are no accounts): the browser gets an anonymous,
+random, httpOnly owner cookie on its first save, and only its SHA-256 is
+stored. "Your saved sessions" lists that browser's saves; only it can delete
+them. Each saved session also has an unguessable share link — anyone holding
+it can view the route **including its start point**. Share pages are
+`noindex`, and nothing is ever listed publicly.
+
 ## Scripts
 
 | Script | Does |
@@ -44,6 +64,8 @@ cached in memory after.
 | `npm run lint` | ESLint (incl. layer-purity boundary rules) |
 | `npm test` / `npm run test:watch` | Vitest |
 | `npm run check` | all of the above |
+| `npm run db:generate` | write a migration after a schema change |
+| `npm run db:studio` | browse the local database |
 | `npm run dev:session` | plan one session against the NW London fixture, print it + write a viewer |
 | `npm run dev:recommend` / `dev:candidates` | scorer / candidate-search diagnostics on the fixture |
 
@@ -56,11 +78,14 @@ src/core/       domain types, geo maths, ports (interfaces), Result
 src/analysis/   PURE — graph build, geometry, elevation profile, candidate search
 src/recommend/  PURE — workout → requirements, scoring, ranking, explanation
 src/geo/        data-access adapters (Overpass, Nominatim, elevation, routing)
-src/services/   composition root, geographic cache, session planning, request cores
+src/services/   composition root, geographic cache, session planning, request cores,
+                saved-session storage (libSQL + Drizzle, in storage/)
 src/map/        map abstraction + MapLibre controller + section styling
 src/ui/         React — the planner form, the 3-option swipe carousel, maps
 src/config/     environment configuration
-src/app/        Next.js App Router — the page + /api/session, /api/geocode
+src/app/        Next.js App Router — the page, /s/[id], /api/session, /api/geocode,
+                /api/saved-sessions
+drizzle/        generated SQL migrations
 ```
 
 `analysis/` and `recommend/` are dependency-free of I/O, framework and UI —

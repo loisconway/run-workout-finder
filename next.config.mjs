@@ -7,7 +7,13 @@ const nextConfig = {
   // Pin the file-tracing root to this project (a stray lockfile in a parent
   // directory otherwise makes Next guess a workspace root and warn).
   outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
-  // Phase 0/1: no image domains, rewrites, or custom webpack config yet.
+  // The saved-sessions store applies the SQL migrations in drizzle/ at runtime;
+  // make sure they ship with the server bundles that open the database.
+  outputFileTracingIncludes: {
+    "/api/saved-sessions": ["./drizzle/**/*"],
+    "/api/saved-sessions/[id]": ["./drizzle/**/*"],
+    "/s/[id]": ["./drizzle/**/*"],
+  },
 };
 
 export default nextConfig;

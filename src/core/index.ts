@@ -12,4 +12,5 @@ export * from "./candidate";
 export * from "./analysis";
 export * from "./recommendation";
 export * from "./session";
+export * from "./saved-session";
 export * from "./ports";

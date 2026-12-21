@@ -55,11 +55,18 @@ export interface AppConfig {
   ai: {
     anthropicApiKey: string | undefined;
   };
+  database: {
+    /** libSQL URL: `file:…` locally, `libsql://…` (e.g. Turso) when hosted. */
+    url: string;
+    authToken: string | undefined;
+  };
   rateLimit: {
     sessionMax: number;
     sessionWindowSeconds: number;
     geocodeMax: number;
     geocodeWindowSeconds: number;
+    savedSessionsMax: number;
+    savedSessionsWindowSeconds: number;
   };
 }
 
@@ -100,11 +107,17 @@ function readConfig(): AppConfig {
     ai: {
       anthropicApiKey: optionalStr("ANTHROPIC_API_KEY"),
     },
+    database: {
+      url: str("DATABASE_URL", "file:.data/run-workout-finder.db"),
+      authToken: optionalStr("DATABASE_AUTH_TOKEN"),
+    },
     rateLimit: {
       sessionMax: int("RATE_LIMIT_SESSION_MAX", 20),
       sessionWindowSeconds: int("RATE_LIMIT_SESSION_WINDOW_SECONDS", 60),
       geocodeMax: int("RATE_LIMIT_GEOCODE_MAX", 60),
       geocodeWindowSeconds: int("RATE_LIMIT_GEOCODE_WINDOW_SECONDS", 60),
+      savedSessionsMax: int("RATE_LIMIT_SAVED_SESSIONS_MAX", 30),
+      savedSessionsWindowSeconds: int("RATE_LIMIT_SAVED_SESSIONS_WINDOW_SECONDS", 60),
     },
   };
 }

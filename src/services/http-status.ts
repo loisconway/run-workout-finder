@@ -14,6 +14,8 @@ export function httpStatusForError(kind: AppErrorKind): number {
     case "upstream_rate_limited":
     case "rate_limited":
       return 429;
+    case "storage_unavailable":
+      return 503;
     case "upstream_unavailable":
     case "upstream_malformed":
       return 502;

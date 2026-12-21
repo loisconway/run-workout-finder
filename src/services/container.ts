@@ -4,6 +4,7 @@ import type {
   Geocoder,
   NetworkProvider,
   RoutingProvider,
+  SessionStore,
 } from "@/core";
 import { getConfig } from "@/config/env";
 import { MemoryGeoCache } from "./cache/memory-geo-cache";
@@ -12,6 +13,7 @@ import { OsmNetworkProvider } from "@/geo/overpass/osm-network-provider";
 import { OpenTopoDataProvider } from "@/geo/elevation/open-topo-data-provider";
 import { NominatimGeocoder } from "@/geo/geocode/nominatim-geocoder";
 import { UnconfiguredRoutingProvider } from "@/geo/routing/unconfigured-routing-provider";
+import { LibsqlSessionStore } from "./storage/libsql-session-store";
 
 /**
  * Composition root. The one place adapters are constructed and wired to config.
@@ -65,6 +67,23 @@ export function getServices(): Services {
 
   singleton = { cache, network, elevation, geocoder, routing };
   return singleton;
+}
+
+let sessionStore: SessionStore | undefined;
+
+/**
+ * The saved-sessions database. Separate from `getServices()` so planning never
+ * opens a database connection it doesn't need.
+ */
+export function getSessionStore(): SessionStore {
+  if (!sessionStore) {
+    const { database } = getConfig();
+    sessionStore = new LibsqlSessionStore({
+      url: database.url,
+      ...(database.authToken ? { authToken: database.authToken } : {}),
+    });
+  }
+  return sessionStore;
 }
 
 function safeHost(url: string): string {

@@ -5,6 +5,7 @@ import type { SessionPlan } from "@/core";
 import type { MapProviderConfig } from "@/map/map-provider";
 import { SessionMapPanel } from "./session-map-panel";
 import { SessionSummary } from "./session-summary";
+import { SaveSessionControl } from "./save-session-control";
 
 /**
  * The 3 session options as a horizontal, swipeable strip — one full map per
@@ -14,9 +15,11 @@ import { SessionSummary } from "./session-summary";
 export function SessionOptionsCarousel({
   sessions,
   mapConfig,
+  onSaved,
 }: {
   sessions: SessionPlan[];
   mapConfig: MapProviderConfig;
+  onSaved?: () => void;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
@@ -63,6 +66,7 @@ export function SessionOptionsCarousel({
         {sessions.map((session, i) => (
           <article className="carousel-slide" key={i} aria-label={`Option ${i + 1}`}>
             <SessionMapPanel session={session} mapConfig={mapConfig} active={i === active} />
+            <SaveSessionControl session={session} {...(onSaved ? { onSaved } : {})} />
             <SessionSummary session={session} />
           </article>
         ))}

@@ -21,3 +21,6 @@ next-env.d.ts
 /test/fixtures/real/dev-location.json
 /test/fixtures/real/*.network.json
 /test/fixtures/real/*.elevation.json
+
+# local SQLite database (saved sessions)
+/.data
